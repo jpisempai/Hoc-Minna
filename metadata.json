@@ -1,0 +1,6 @@
+{
+  "name": "Minna no Nihongo N5 & N4",
+  "description": "Ứng dụng ôn tập từ vựng, ngữ pháp và ghép câu Minna no Nihongo 50 bài (N5 & N4) với Flashcard, Quiz 2 chiều, Nối từ, Ghép câu và Lật hình.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+body {
+  font-family: 'Inter', sans-serif;
+  background-color: #FAF8F5;
+  color: #1F2937;
+}
+
+.jp-font {
+  font-family: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif;
+}
+
+.card-scene {
+  perspective: 1200px;
+}
+
+.card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 1.25rem;
+  background: #FFFFFF;
+  border: 1px solid #E7E2DA;
+  box-shadow: 0 10px 28px -8px rgba(30, 58, 95, 0.12);
+}
+
+.card-back {
+  transform: rotateY(180deg);
+  background: #FFFFFF;
+  border-color: #1E3A5F;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+
+.animate-shake {
+  animation: shake 0.28s ease-in-out;
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Memory Match 3D Tile */
+.mem-scene {
+  perspective: 900px;
+}
+
+.mem-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mem-inner.is-flipped,
+.mem-inner.is-matched {
+  transform: rotateY(180deg);
+}
+
+.mem-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0.5rem;
+}
+
+.mem-front {
+  background: linear-gradient(135deg, #1E3A5F 0%, #2C5282 100%);
+  color: #FFFFFF;
+  border: 2px solid #1E3A5F;
+  box-shadow: 0 6px 14px -6px rgba(30, 58, 95, 0.35);
+}
+
+.mem-back {
+  background: #FFFFFF;
+  color: #1E3A5F;
+  border: 2px solid #D6CFC2;
+  transform: rotateY(180deg);
+  box-shadow: 0 6px 14px -6px rgba(30, 58, 95, 0.1);
+}
+
+.mem-inner.is-matched .mem-back {
+  background: #ECFDF5;
+  border-color: #10B981;
+  color: #047857;
+}
+
+ruby.ruby-word {
+  ruby-position: over;
+  ruby-align: center;
+}
+
+ruby.ruby-word rt {
+  font-size: 0.48em;
+  font-weight: 600;
+  line-height: 1.05;
+  color: #D9534F;
+  user-select: none;
+  letter-spacing: 0.01em;
+}
+

@@ -1,0 +1,521 @@
+import { useEffect, useMemo, useState } from 'react';
+import { FlashcardMode } from './components/FlashcardMode';
+import { ListGrammarMode } from './components/ListGrammarMode';
+import { ListeningMode } from './components/ListeningMode';
+import { MatchingMode } from './components/MatchingMode';
+import { MemoryMode } from './components/MemoryMode';
+import { QuizMode } from './components/QuizMode';
+import { ScrambleMode } from './components/ScrambleMode';
+import { ALL_LESSON_IDS, DATA } from './data/minnaData';
+import type { ActiveVocabItem, LevelFilter, SearchScope, StudyMode } from './types';
+import { makeVocabKey } from './types';
+import { stopAllAudio } from './utils/audio';
+
+const STAR_KEY = 'minna_v8_starred';
+const KNOWN_KEY = 'minna_v8_known';
+
+function loadSetFromStorage(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+const DESKTOP_TABS: { id: StudyMode; label: string }[] = [
+  { id: 'flashcard', label: '🎴 Flashcard' },
+  { id: 'quiz', label: '✅ Quiz' },
+  { id: 'listening', label: '🎧 Nghe & Chọn' },
+  { id: 'matching', label: '🧩 Game Nối Từ' },
+  { id: 'scramble', label: '✍️ Ghép Câu' },
+  { id: 'memory', label: '🃏 Lật Hình' },
+  { id: 'list', label: '📖 Danh sách & NP' },
+];
+
+const MOBILE_TABS: { id: StudyMode; icon: string; label: string }[] = [
+  { id: 'flashcard', icon: '🎴', label: 'Thẻ' },
+  { id: 'quiz', icon: '✅', label: 'Quiz' },
+  { id: 'listening', icon: '🎧', label: 'Nghe' },
+  { id: 'matching', icon: '🧩', label: 'Nối từ' },
+  { id: 'scramble', icon: '✍️', label: 'Ghép' },
+  { id: 'memory', icon: '🃏', label: 'Lật' },
+  { id: 'list', icon: '📖', label: 'Từ/NP' },
+];
+
+export default function App() {
+  const [levelFilter, setLevelFilter] = useState<LevelFilter>('all');
+  const [starredMode, setStarredMode] = useState(false);
+  const [lessonId, setLessonId] = useState('1');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchScope, setSearchScope] = useState<SearchScope>('lesson');
+  const [mode, setMode] = useState<StudyMode>('flashcard');
+  const [fcIndex, setFcIndex] = useState(0);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [starred, setStarred] = useState<Set<string>>(() => loadSetFromStorage(STAR_KEY));
+  const [known, setKnown] = useState<Set<string>>(() => loadSetFromStorage(KNOWN_KEY));
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STAR_KEY, JSON.stringify([...starred]));
+    } catch {
+      // ignore storage errors
+    }
+  }, [starred]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(KNOWN_KEY, JSON.stringify([...known]));
+    } catch {
+      // ignore storage errors
+    }
+  }, [known]);
+
+  const filteredLessonIds = useMemo(() => {
+    if (levelFilter === 'N5') return ALL_LESSON_IDS.filter((id) => Number(id) <= 25);
+    if (levelFilter === 'N4') return ALL_LESSON_IDS.filter((id) => Number(id) >= 26);
+    return ALL_LESSON_IDS;
+  }, [levelFilter]);
+
+  const currentLessonId = filteredLessonIds.includes(lessonId)
+    ? lessonId
+    : filteredLessonIds[0] || '1';
+  const currentLesson = DATA[currentLessonId];
+
+  const activeVocab = useMemo<ActiveVocabItem[]>(() => {
+    let list: ActiveVocabItem[] = [];
+    if (starredMode) {
+      ALL_LESSON_IDS.forEach((id) => {
+        DATA[id].vocab.forEach((v) => {
+          const key = makeVocabKey(id, v);
+          if (starred.has(key)) list.push({ id, v, key });
+        });
+      });
+    } else if (searchQuery.trim() && searchScope === 'all') {
+      filteredLessonIds.forEach((id) => {
+        DATA[id].vocab.forEach((v) => {
+          list.push({ id, v, key: makeVocabKey(id, v) });
+        });
+      });
+    } else {
+      const l = DATA[currentLessonId];
+      list = l.vocab.map((v) => ({ id: currentLessonId, v, key: makeVocabKey(currentLessonId, v) }));
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (x) =>
+          x.v[0].toLowerCase().includes(q) ||
+          x.v[1].toLowerCase().includes(q) ||
+          x.v[2].toLowerCase().includes(q) ||
+          x.v[3].toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [starredMode, starred, searchQuery, searchScope, filteredLessonIds, currentLessonId]);
+
+  const gameResetKey = `${levelFilter}|${starredMode}|${currentLessonId}|${searchScope}|${searchQuery.trim()}`;
+
+  const handleSetLevelFilter = (lvl: LevelFilter) => {
+    setLevelFilter(lvl);
+    setStarredMode(false);
+    const nextIds =
+      lvl === 'N5'
+        ? ALL_LESSON_IDS.filter((id) => Number(id) <= 25)
+        : lvl === 'N4'
+          ? ALL_LESSON_IDS.filter((id) => Number(id) >= 26)
+          : ALL_LESSON_IDS;
+    if (!nextIds.includes(currentLessonId) && nextIds.length > 0) {
+      setLessonId(nextIds[0]);
+    }
+    setFcIndex(0);
+  };
+
+  const handleToggleStarredMode = () => {
+    setStarredMode((prev) => !prev);
+    setFcIndex(0);
+  };
+
+  const handleChangeLesson = (id: string) => {
+    setLessonId(id);
+    setStarredMode(false);
+    setFcIndex(0);
+  };
+
+  const handlePrevLesson = () => {
+    const idx = filteredLessonIds.indexOf(currentLessonId);
+    if (idx > 0) handleChangeLesson(filteredLessonIds[idx - 1]);
+  };
+
+  const handleNextLesson = () => {
+    const idx = filteredLessonIds.indexOf(currentLessonId);
+    if (idx !== -1 && idx < filteredLessonIds.length - 1) {
+      handleChangeLesson(filteredLessonIds[idx + 1]);
+    }
+  };
+
+  const handleSwitchMode = (nextMode: StudyMode) => {
+    stopAllAudio();
+    setMode(nextMode);
+  };
+
+  const handleToggleStar = (key: string) => {
+    setStarred((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const handleToggleKnown = (key: string) => {
+    setKnown((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const miniStatusText = starredMode
+    ? `★ Từ khó (${activeVocab.length} từ)`
+    : `[${currentLesson.level}] ${currentLesson.title} (${activeVocab.length} từ)`;
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Top Header */}
+      <header className="bg-white/95 backdrop-blur-md border-b border-[#E7E2DA] sticky top-0 z-40 shadow-sm">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-13 sm:h-auto py-2 sm:py-3 space-y-0 md:space-y-3">
+          {/* Brand + Mobile Quick Action + Desktop Level Filter */}
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen((prev) => !prev)}
+              className="flex items-center gap-2 sm:gap-3 min-w-0 text-left md:cursor-default"
+            >
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#1E3A5F] text-white flex items-center justify-center font-black jp-font text-base sm:text-lg shadow-sm shrink-0">
+                日
+              </div>
+              <div className="min-w-0">
+                <h1 className="hidden sm:block text-lg font-extrabold text-[#1E3A5F] leading-tight truncate">
+                  Minna N5 &amp; N4 <span className="text-[#D9534F]">v9</span>
+                </h1>
+                <p className="text-xs text-[#1E3A5F] sm:text-gray-500 font-bold sm:font-semibold truncate flex items-center gap-1">
+                  {miniStatusText}
+                </p>
+              </div>
+            </button>
+
+            {/* Mobile Quick Action Buttons */}
+            <div className="flex md:hidden items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleStarredMode}
+                title="Ôn từ khó"
+                className={`w-9 h-9 rounded-xl border text-xs font-extrabold flex items-center justify-center active:scale-95 transition ${
+                  starredMode
+                    ? 'bg-[#D9534F] border-[#D9534F] text-white'
+                    : 'bg-red-50 border-red-100 text-[#D9534F]'
+                }`}
+              >
+                ★
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1 px-2.5 h-9 rounded-xl bg-[#1E3A5F] text-white text-xs font-bold shadow-sm active:scale-95 transition"
+              >
+                <span>Chọn bài</span>
+                <span className="text-[9px]">{mobileFiltersOpen ? '▲' : '▼'}</span>
+              </button>
+            </div>
+
+            {/* Desktop Level filter tabs */}
+            <div className="hidden md:flex flex-wrap items-center gap-1.5 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
+              <button
+                type="button"
+                onClick={() => handleSetLevelFilter('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  levelFilter === 'all' && !starredMode
+                    ? 'bg-[#1E3A5F] text-white'
+                    : 'text-gray-600 hover:bg-white'
+                }`}
+              >
+                Tất cả (50 bài)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSetLevelFilter('N5')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  levelFilter === 'N5' && !starredMode
+                    ? 'bg-[#1E3A5F] text-white'
+                    : 'text-gray-600 hover:bg-white'
+                }`}
+              >
+                N5 (Bài 1–25)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSetLevelFilter('N4')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  levelFilter === 'N4' && !starredMode
+                    ? 'bg-[#1E3A5F] text-white'
+                    : 'text-gray-600 hover:bg-white'
+                }`}
+              >
+                N4 (Bài 26–50)
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleStarredMode}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition border border-transparent cursor-pointer ${
+                  starredMode
+                    ? 'bg-[#D9534F] text-white'
+                    : 'text-[#D9534F] hover:bg-red-50'
+                }`}
+              >
+                ★ Từ khó ({starred.size})
+              </button>
+            </div>
+          </div>
+
+          {/* Collapsible Controls Panel */}
+          <div
+            className={`${
+              mobileFiltersOpen ? 'block' : 'hidden'
+            } md:block space-y-2.5 pt-2.5 md:pt-0 mt-2 md:mt-0 border-t md:border-t-0 border-[#E7E2DA]`}
+          >
+            {/* Mobile Level filter tabs */}
+            <div className="flex md:hidden flex-wrap items-center gap-1.5 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
+              <button
+                type="button"
+                onClick={() => handleSetLevelFilter('all')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                  levelFilter === 'all' && !starredMode
+                    ? 'bg-white text-[#1E3A5F] shadow-sm'
+                    : 'text-gray-600 hover:bg-white'
+                }`}
+              >
+                Tất cả
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSetLevelFilter('N5')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                  levelFilter === 'N5' && !starredMode
+                    ? 'bg-white text-[#1E3A5F] shadow-sm'
+                    : 'text-gray-600 hover:bg-white'
+                }`}
+              >
+                N5
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSetLevelFilter('N4')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                  levelFilter === 'N4' && !starredMode
+                    ? 'bg-white text-[#1E3A5F] shadow-sm'
+                    : 'text-gray-600 hover:bg-white'
+                }`}
+              >
+                N4
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleToggleStarredMode();
+                  setMobileFiltersOpen(false);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ml-auto ${
+                  starredMode ? 'bg-[#D9534F] text-white' : 'text-[#D9534F] hover:bg-red-50'
+                }`}
+              >
+                ★ Từ khó ({starred.size})
+              </button>
+            </div>
+
+            {/* Lesson Selector + Search Bar */}
+            <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={handlePrevLesson}
+                  title="Bài trước"
+                  className="px-3 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 cursor-pointer"
+                >
+                  ←
+                </button>
+                <select
+                  value={currentLessonId}
+                  onChange={(e) => handleChangeLesson(e.target.value)}
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
+                >
+                  {filteredLessonIds.map((id) => {
+                    const l = DATA[id];
+                    return (
+                      <option key={id} value={id}>
+                        [{l.level}] {l.title} ({l.vocab.length} từ • {l.grammar.length} NP)
+                      </option>
+                    );
+                  })}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleNextLesson}
+                  title="Bài tiếp theo"
+                  className="px-3 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 cursor-pointer"
+                >
+                  →
+                </button>
+                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#1E3A5F]/5 text-[#1E3A5F] text-xs font-bold whitespace-nowrap border border-[#1E3A5F]/15">
+                  {currentLesson.vocab.length} từ • {currentLesson.grammar.length} NP
+                </span>
+              </div>
+
+              {/* Search input */}
+              <div className="relative w-full lg:w-80 shrink-0">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setFcIndex(0);
+                  }}
+                  placeholder="Tìm từ vựng (Nhật / Kanji / Việt)..."
+                  className="w-full pl-9 pr-16 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] focus:bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
+                />
+                <span className="absolute left-3 top-2.5 text-gray-400 text-sm">🔍</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchScope((prev) => (prev === 'lesson' ? 'all' : 'lesson'));
+                    setFcIndex(0);
+                  }}
+                  title="Đổi phạm vi tìm kiếm"
+                  className="absolute right-2 top-1.5 px-2 py-1 rounded-lg bg-white border border-[#E7E2DA] text-[10px] font-bold text-[#1E3A5F] hover:bg-gray-50 cursor-pointer"
+                >
+                  {searchScope === 'all' ? 'Tất cả' : 'Bài này'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop Study Mode Tabs */}
+          <div className="hidden md:flex items-center gap-1.5 overflow-x-auto hide-scrollbar pt-0.5">
+            {DESKTOP_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => handleSwitchMode(t.id)}
+                className={`px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition cursor-pointer ${
+                  mode === t.id
+                    ? 'bg-[#1E3A5F] text-white shadow-sm'
+                    : 'text-gray-600 hover:bg-[#FAF8F5]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-t border-[#E7E2DA] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+        <div className="grid grid-cols-7 gap-0.5 px-1 py-1.5">
+          {MOBILE_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => handleSwitchMode(t.id)}
+              className={
+                mode === t.id
+                  ? 'flex flex-col items-center justify-center py-1 rounded-xl text-[#1E3A5F] bg-[#1E3A5F]/10 font-bold transition'
+                  : 'flex flex-col items-center justify-center py-1 rounded-xl text-gray-500 font-semibold transition'
+              }
+            >
+              <span className="text-base leading-none mb-0.5">{t.icon}</span>
+              <span className="text-[9px] leading-tight">{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* Main Workspace */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 pt-2.5 sm:pt-5 pb-24 md:pb-6">
+        {/* Status Strip */}
+        <div className="hidden sm:flex mb-5 px-4 py-2.5 rounded-xl bg-white border border-[#E7E2DA] flex-wrap items-center justify-between gap-2 text-xs font-medium text-gray-600">
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2 py-0.5 rounded-md font-bold text-white ${
+                starredMode
+                  ? 'bg-[#D9534F]'
+                  : currentLesson.level === 'N5'
+                    ? 'bg-[#1E3A5F]'
+                    : 'bg-[#D9534F]'
+              }`}
+            >
+              {starredMode ? '★' : currentLesson.level}
+            </span>
+            <span className="font-bold text-[#1E3A5F] text-sm">
+              {starredMode ? 'Từ khó đã đánh dấu (toàn bộ 50 bài)' : currentLesson.title}
+            </span>
+          </div>
+          <div className="text-gray-500">
+            {starredMode
+              ? `Tìm thấy ${activeVocab.length} từ khó`
+              : searchQuery.trim()
+                ? `Kết quả tìm kiếm: ${activeVocab.length} từ (${
+                    searchScope === 'all' ? 'toàn bộ cấp độ' : 'trong bài này'
+                  })`
+                : `${currentLesson.vocab.length} từ vựng & ${currentLesson.grammar.length} điểm ngữ pháp`}
+          </div>
+        </div>
+
+        {mode === 'flashcard' && (
+          <FlashcardMode
+            activeVocab={activeVocab}
+            fcIndex={fcIndex}
+            setFcIndex={setFcIndex}
+            starred={starred}
+            known={known}
+            onToggleStar={handleToggleStar}
+            onToggleKnown={handleToggleKnown}
+          />
+        )}
+
+        {mode === 'quiz' && (
+          <QuizMode lessonId={currentLessonId} activeVocab={activeVocab} resetKey={gameResetKey} />
+        )}
+
+        {mode === 'listening' && (
+          <ListeningMode
+            lessonId={currentLessonId}
+            activeVocab={activeVocab}
+            resetKey={gameResetKey}
+          />
+        )}
+
+        {mode === 'matching' && <MatchingMode activeVocab={activeVocab} resetKey={gameResetKey} />}
+
+        {mode === 'scramble' && <ScrambleMode lessonId={currentLessonId} />}
+
+        {mode === 'memory' && <MemoryMode activeVocab={activeVocab} resetKey={gameResetKey} />}
+
+        {mode === 'list' && (
+          <ListGrammarMode
+            lessonId={currentLessonId}
+            activeVocab={activeVocab}
+            starredMode={starredMode}
+            searchScope={searchScope}
+            starred={starred}
+            onToggleStar={handleToggleStar}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
