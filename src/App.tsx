@@ -260,8 +260,8 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top Header */}
-      <header className="bg-white/95 backdrop-blur-md border-b border-[#E7E2DA] sticky top-0 z-40 shadow-sm">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-13 sm:h-auto py-2 sm:py-3 space-y-0 md:space-y-3">
+      <header className="bg-white border-b border-[#E7E2DA] sticky top-0 z-40 shadow-sm">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 space-y-0 md:space-y-3">
           {/* Brand + Mobile Quick Action + Desktop Level Filter */}
           <div className="flex items-center justify-between gap-2">
             <button
@@ -359,7 +359,7 @@ export default function App() {
           <div
             className={`${
               mobileFiltersOpen ? 'block' : 'hidden'
-            } md:block space-y-2.5 pt-2.5 md:pt-0 mt-2 md:mt-0 border-t md:border-t-0 border-[#E7E2DA]`}
+            } md:block space-y-2.5 pt-2.5 pb-1 md:py-0 mt-2 md:mt-0 border-t md:border-t-0 border-[#E7E2DA] bg-white max-h-[75vh] overflow-y-auto md:max-h-none md:overflow-visible`}
           >
             {/* Mobile Level filter tabs */}
             <div className="flex md:hidden flex-wrap items-center gap-1.5 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
@@ -411,10 +411,10 @@ export default function App() {
             </div>
 
             {/* Lesson Selector / Range Selector + Search Bar */}
-            <div className="flex flex-col lg:flex-row lg:items-center gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+            <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 flex-1 min-w-0">
                 {/* Scope toggle: 1 bài vs Trộn nhiều bài */}
-                <div className="flex items-center gap-0.5 bg-[#FAF8F5] p-0.5 rounded-xl border border-[#E7E2DA] shrink-0">
+                <div className="grid grid-cols-2 sm:flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA] sm:shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -422,9 +422,9 @@ export default function App() {
                       setStarredMode(false);
                       setFcIndex(0);
                     }}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                       studyScope === 'lesson' && !starredMode
-                        ? 'bg-[#1E3A5F] text-white'
+                        ? 'bg-[#1E3A5F] text-white shadow-sm'
                         : 'text-gray-600 hover:bg-white'
                     }`}
                   >
@@ -437,9 +437,9 @@ export default function App() {
                       setStarredMode(false);
                       setFcIndex(0);
                     }}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                       studyScope === 'range' && !starredMode
-                        ? 'bg-[#D9534F] text-white'
+                        ? 'bg-[#D9534F] text-white shadow-sm'
                         : 'text-gray-600 hover:bg-white'
                     }`}
                   >
@@ -448,44 +448,48 @@ export default function App() {
                 </div>
 
                 {studyScope === 'range' && !starredMode ? (
-                  <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
-                    <div className="flex items-center gap-1">
-                      <span className="text-[11px] font-bold text-gray-500">Từ</span>
-                      <select
-                        value={rangeFrom}
-                        onChange={(e) => {
-                          const nextFrom = Number(e.target.value);
-                          setRangeFrom(nextFrom);
-                          if (nextFrom > rangeTo) setRangeTo(nextFrom);
-                          setFcIndex(0);
-                        }}
-                        className="px-2 py-1.5 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
-                      >
-                        {ALL_LESSON_IDS.map((id) => (
-                          <option key={id} value={Number(id)}>
-                            Bài {id} ({DATA[id].level})
-                          </option>
-                        ))}
-                      </select>
-                      <span className="text-[11px] font-bold text-gray-500">→</span>
-                      <select
-                        value={rangeTo}
-                        onChange={(e) => {
-                          const nextTo = Number(e.target.value);
-                          setRangeTo(nextTo);
-                          if (nextTo < rangeFrom) setRangeFrom(nextTo);
-                          setFcIndex(0);
-                        }}
-                        className="px-2 py-1.5 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
-                      >
-                        {ALL_LESSON_IDS.map((id) => (
-                          <option key={id} value={Number(id)}>
-                            Bài {id} ({DATA[id].level})
-                          </option>
-                        ))}
-                      </select>
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 flex-1 min-w-0">
+                    <div className="grid grid-cols-2 sm:flex items-center gap-1.5">
+                      <label className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[11px] font-bold text-gray-500 shrink-0">Từ</span>
+                        <select
+                          value={rangeFrom}
+                          onChange={(e) => {
+                            const nextFrom = Number(e.target.value);
+                            setRangeFrom(nextFrom);
+                            if (nextFrom > rangeTo) setRangeTo(nextFrom);
+                            setFcIndex(0);
+                          }}
+                          className="flex-1 min-w-0 w-full px-2.5 py-2 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
+                        >
+                          {ALL_LESSON_IDS.map((id) => (
+                            <option key={id} value={Number(id)}>
+                              Bài {id} ({DATA[id].level})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[11px] font-bold text-gray-500 shrink-0">Đến</span>
+                        <select
+                          value={rangeTo}
+                          onChange={(e) => {
+                            const nextTo = Number(e.target.value);
+                            setRangeTo(nextTo);
+                            if (nextTo < rangeFrom) setRangeFrom(nextTo);
+                            setFcIndex(0);
+                          }}
+                          className="flex-1 min-w-0 w-full px-2.5 py-2 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
+                        >
+                          {ALL_LESSON_IDS.map((id) => (
+                            <option key={id} value={Number(id)}>
+                              Bài {id} ({DATA[id].level})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1">
+                    <div className="grid grid-cols-5 sm:flex sm:flex-wrap items-center gap-1">
                       {[
                         { label: '1–5', from: 1, to: 5 },
                         { label: '1–10', from: 1, to: 10 },
@@ -499,7 +503,7 @@ export default function App() {
                             key={p.label}
                             type="button"
                             onClick={() => applyRangePreset(p.from, p.to)}
-                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                            className={`px-2 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-[10px] font-bold border transition cursor-pointer ${
                               active
                                 ? 'bg-[#D9534F] border-[#D9534F] text-white'
                                 : 'bg-[#FAF8F5] border-[#E7E2DA] text-gray-600 hover:bg-white'
@@ -512,19 +516,19 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <>
+                  <div className="flex items-center gap-1.5 w-full sm:flex-1 sm:min-w-[260px]">
                     <button
                       type="button"
                       onClick={handlePrevLesson}
                       title="Bài trước"
-                      className="px-3 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 cursor-pointer"
+                      className="w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 flex items-center justify-center cursor-pointer"
                     >
                       ←
                     </button>
                     <select
                       value={currentLessonId}
                       onChange={(e) => handleChangeLesson(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
+                      className="flex-1 min-w-0 h-10 sm:h-auto px-3 py-2 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20 truncate"
                     >
                       {filteredLessonIds.map((id) => {
                         const l = DATA[id];
@@ -539,14 +543,14 @@ export default function App() {
                       type="button"
                       onClick={handleNextLesson}
                       title="Bài tiếp theo"
-                      className="px-3 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 cursor-pointer"
+                      className="w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 flex items-center justify-center cursor-pointer"
                     >
                       →
                     </button>
-                    <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#1E3A5F]/5 text-[#1E3A5F] text-xs font-bold whitespace-nowrap border border-[#1E3A5F]/15">
+                    <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#1E3A5F]/5 text-[#1E3A5F] text-xs font-bold whitespace-nowrap border border-[#1E3A5F]/15 shrink-0">
                       {currentLesson.vocab.length} từ • {currentLesson.grammar.length} NP
                     </span>
-                  </>
+                  </div>
                 )}
               </div>
 
@@ -575,6 +579,17 @@ export default function App() {
                   {searchScope === 'all' ? 'Tất cả' : 'Bài này'}
                 </button>
               </div>
+            </div>
+
+            {/* Mobile Done button to collapse panel cleanly */}
+            <div className="md:hidden pt-1">
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-[#1E3A5F] text-white text-xs font-bold shadow-sm active:scale-[0.99] transition"
+              >
+                Xong &amp; Đóng ▲
+              </button>
             </div>
           </div>
 
