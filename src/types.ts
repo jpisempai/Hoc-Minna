@@ -2,9 +2,12 @@ import type { VocabTuple } from './data/minnaData';
 
 export type LevelFilter = 'all' | 'N5' | 'N4';
 export type SearchScope = 'lesson' | 'all';
+export type StudyScope = 'lesson' | 'range';
+export type QuizLengthOption = 10 | 20 | 30 | 'all';
 export type StudyMode = 'flashcard' | 'quiz' | 'listening' | 'matching' | 'scramble' | 'memory' | 'list';
 export type ListSubtab = 'vocab' | 'grammar';
 export type QuizDirection =
+  | 'mixed'
   | 'jp-vi'
   | 'vi-jp'
   | 'kanji-hira'

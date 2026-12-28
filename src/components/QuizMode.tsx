@@ -5,15 +5,24 @@ import type {
   ConjugationWordType,
   QuizDirection,
   QuizInputMode,
+  QuizLengthOption,
 } from '../types';
 import { speak } from '../utils/audio';
-import { buildContextFormQuestions, getContextFormCounts } from '../utils/contextFormQuiz';
+import {
+  buildContextFormQuestionsForLessons,
+  getContextFormCountsForLessons,
+} from '../utils/contextFormQuiz';
 import { buildVocabRubyMarkup, FuriganaText } from '../utils/furigana';
-import { buildGrammarQuestions, buildParticleQuestions } from '../utils/grammarQuiz';
+import {
+  buildGrammarQuestionsForLessons,
+  buildParticleQuestionsForLessons,
+} from '../utils/grammarQuiz';
 import { isPureHiragana } from '../utils/hiragana';
 
 interface QuizModeProps {
   lessonId: string;
+  lessonIds: string[];
+  isRangeMode: boolean;
   activeVocab: ActiveVocabItem[];
   resetKey: string;
 }
@@ -53,6 +62,7 @@ interface UnifiedQuestion {
 const FURIGANA_STORAGE_KEY = 'minna_quiz_furigana';
 
 const DIRECTIONS: { id: QuizDirection; label: string }[] = [
+  { id: 'mixed', label: '🔀 Trộn từ + NP' },
   { id: 'jp-vi', label: 'Nhật → Việt' },
   { id: 'vi-jp', label: 'Việt → Nhật' },
   { id: 'kanji-hira', label: 'Kanji → Hira' },
@@ -60,6 +70,13 @@ const DIRECTIONS: { id: QuizDirection; label: string }[] = [
   { id: 'particle', label: 'Điền trợ từ' },
   { id: 'conjugation', label: 'Quiz ngữ pháp' },
   { id: 'grammar', label: 'Ý nghĩa mẫu NP' },
+];
+
+const LENGTH_OPTIONS: { id: QuizLengthOption; label: string }[] = [
+  { id: 10, label: '10 câu' },
+  { id: 20, label: '20 câu' },
+  { id: 30, label: '30 câu' },
+  { id: 'all', label: 'Tất cả' },
 ];
 
 const WORD_TYPES: { id: ConjugationWordType; label: string }[] = [
@@ -167,8 +184,9 @@ function buildVocabQuestion(q: ActiveVocabItem, dir: QuizDirection): UnifiedQues
   }
 
   return {
-    key: q.key,
+    key: `${dir}::${q.key}`,
     dir,
+    lessonLabel: `Bài ${q.id} (${DATA[q.id]?.level})`,
     prompt,
     promptRuby,
     sub,
@@ -182,16 +200,24 @@ function buildVocabQuestion(q: ActiveVocabItem, dir: QuizDirection): UnifiedQues
   };
 }
 
-export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
+export function QuizMode({
+  lessonId,
+  lessonIds,
+  isRangeMode,
+  activeVocab,
+  resetKey,
+}: QuizModeProps) {
   const [quizDir, setQuizDir] = useState<QuizDirection>('jp-vi');
   const [inputMode, setInputMode] = useState<QuizInputMode>('choice');
   const [wordTypeFilter, setWordTypeFilter] = useState<ConjugationWordType>('all');
+  const [questionLimit, setQuestionLimit] = useState<QuizLengthOption>(isRangeMode ? 20 : 'all');
   const [showFurigana, setShowFurigana] = useState<boolean>(loadFuriganaPreference);
   // Default OFF per user preference: learner reads the sentence first without spoilers
   const [showBaseHint, setShowBaseHint] = useState<boolean>(false);
   const [showViMeaning, setShowViMeaning] = useState<boolean>(false);
   const [peekHint, setPeekHint] = useState<boolean>(false);
 
+  const [totalAvailable, setTotalAvailable] = useState(0);
   const [questions, setQuestions] = useState<UnifiedQuestion[]>([]);
   const [idx, setIdx] = useState(0);
   const [score, setScore] = useState(0);
@@ -225,83 +251,136 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
     }
   }, [showFurigana]);
 
-  const supportsTyping = quizDir === 'particle' || quizDir === 'conjugation';
-  const activeInputMode: QuizInputMode = supportsTyping ? inputMode : 'choice';
-  const contextCounts = getContextFormCounts(lessonId);
-
-  const isFuriganaLockedOff = quizDir === 'kanji-hira' || quizDir === 'hira-kanji';
-  const effectiveFurigana = isFuriganaLockedOff ? false : showFurigana;
-  const supportsFuriganaToggle = quizDir !== 'grammar' && !isFuriganaLockedOff;
+  const contextCounts = getContextFormCountsForLessons(lessonIds);
+  const showConjugationControls = quizDir === 'conjugation' || quizDir === 'mixed';
+  const showTypingControls =
+    quizDir === 'particle' || quizDir === 'conjugation' || quizDir === 'mixed';
+  const showFuriganaControl =
+    quizDir !== 'grammar' && quizDir !== 'kanji-hira' && quizDir !== 'hira-kanji';
 
   const initQuiz = useCallback(
     (
       dir: QuizDirection,
       nextWordType: ConjugationWordType = wordTypeFilter,
+      nextLimit: QuizLengthOption = questionLimit,
       customQuestions: UnifiedQuestion[] | null = null
     ) => {
       let nextList: UnifiedQuestion[] = [];
+      let availableCount = 0;
+
+      const mapParticle = (p: ReturnType<typeof buildParticleQuestionsForLessons>[number]): UnifiedQuestion => ({
+        key: p.key,
+        dir: 'particle',
+        lessonLabel: `Bài ${p.lessonId} (${DATA[p.lessonId]?.level})`,
+        prompt: `${p.beforeBlank} [ ___ ] ${p.afterBlank}`,
+        sub: p.vi,
+        beforeBlankRuby: p.beforeBlankRuby,
+        afterBlankRuby: p.afterBlankRuby,
+        grammarPoint: p.grammarPoint,
+        explanation: p.explanation,
+        speakText: p.fullSentence,
+        answer: p.answer,
+        choices: p.choices.map((ch) => ({ value: ch, label: ch })),
+        reviewTitle: p.fullSentence,
+        reviewRuby: p.fullSentenceRuby,
+        reviewMeaning: p.vi,
+      });
+
+      const mapContextForm = (
+        c: ReturnType<typeof buildContextFormQuestionsForLessons>[number]
+      ): UnifiedQuestion => ({
+        key: c.key,
+        dir: 'conjugation',
+        lessonLabel: `Bài ${c.lessonId} (${DATA[c.lessonId]?.level})`,
+        prompt: `${c.beforeBlank} [ ___ ] ${c.afterBlank}`,
+        sub: c.vi,
+        beforeBlankRuby: c.beforeBlankRuby,
+        afterBlankRuby: c.afterBlankRuby,
+        baseHintRuby: c.baseHintRuby,
+        wordTypeLabel: c.wordTypeLabel,
+        clue: c.clue,
+        explanation: c.explanation,
+        speakText: c.fullSentence,
+        answer: c.answer,
+        choices: c.choices.map((ch) => ({ value: ch, label: ch })),
+        reviewTitle: c.fullSentence,
+        reviewRuby: `${c.beforeBlankRuby}${c.answer}${c.afterBlankRuby}`,
+        reviewSub: c.clue,
+        reviewMeaning: c.vi,
+      });
+
+      const mapGrammar = (g: ReturnType<typeof buildGrammarQuestionsForLessons>[number]): UnifiedQuestion => ({
+        key: g.key,
+        dir: 'grammar',
+        lessonLabel: `Bài ${g.lessonId} (${DATA[g.lessonId]?.level})`,
+        prompt: g.detail,
+        sub: `Chọn mẫu ngữ pháp phù hợp (Bài ${g.lessonId})`,
+        answer: g.answer,
+        choices: g.choices.map((ch) => ({ value: ch, label: ch })),
+        reviewTitle: g.answer,
+        reviewMeaning: g.detail,
+      });
+
+      const buildMixedVocab = (): UnifiedQuestion[] =>
+        shuffle(activeVocab).map((item) => {
+          const hasKanji = Boolean(item.v[1] && item.v[1] !== item.v[0]);
+          const pool: QuizDirection[] = hasKanji
+            ? ['jp-vi', 'vi-jp', 'kanji-hira', 'hira-kanji']
+            : ['jp-vi', 'vi-jp'];
+          const pickedDir = pool[Math.floor(Math.random() * pool.length)];
+          return buildVocabQuestion(item, pickedDir);
+        });
 
       if (customQuestions) {
         nextList = shuffle(customQuestions).map((q) => ({ ...q, choices: shuffle(q.choices) }));
+        availableCount = nextList.length;
+      } else if (dir === 'mixed') {
+        const vocabPool = buildMixedVocab();
+        const grammarPool = shuffle([
+          ...buildParticleQuestionsForLessons(lessonIds).map(mapParticle),
+          ...buildContextFormQuestionsForLessons(lessonIds, 'all').map(mapContextForm),
+          ...buildGrammarQuestionsForLessons(lessonIds).map(mapGrammar),
+        ]);
+        availableCount = vocabPool.length + grammarPool.length;
+        if (nextLimit === 'all') {
+          nextList = shuffle([...vocabPool, ...grammarPool]);
+        } else {
+          // Balanced mix (~50% vocab, ~50% grammar/particles)
+          const half = Math.ceil(nextLimit / 2);
+          const takeGrammar = Math.min(grammarPool.length, half);
+          const takeVocab = Math.min(vocabPool.length, nextLimit - takeGrammar);
+          const remaining = nextLimit - takeGrammar - takeVocab;
+          const finalVocab = vocabPool.slice(0, takeVocab);
+          const finalGrammar = grammarPool.slice(
+            0,
+            takeGrammar + Math.min(remaining, Math.max(0, grammarPool.length - takeGrammar))
+          );
+          nextList = shuffle([...finalVocab, ...finalGrammar]);
+        }
       } else if (dir === 'particle') {
-        nextList = buildParticleQuestions(lessonId).map((p) => ({
-          key: p.key,
-          dir: 'particle',
-          lessonLabel: `Bài ${p.lessonId} (${DATA[p.lessonId]?.level})`,
-          prompt: `${p.beforeBlank} [ ___ ] ${p.afterBlank}`,
-          sub: p.vi,
-          beforeBlankRuby: p.beforeBlankRuby,
-          afterBlankRuby: p.afterBlankRuby,
-          grammarPoint: p.grammarPoint,
-          explanation: p.explanation,
-          speakText: p.fullSentence,
-          answer: p.answer,
-          choices: p.choices.map((ch) => ({ value: ch, label: ch })),
-          reviewTitle: p.fullSentence,
-          reviewRuby: p.fullSentenceRuby,
-          reviewMeaning: p.vi,
-        }));
+        const full = buildParticleQuestionsForLessons(lessonIds).map(mapParticle);
+        availableCount = full.length;
+        nextList = nextLimit === 'all' ? full : full.slice(0, nextLimit);
       } else if (dir === 'conjugation') {
-        nextList = buildContextFormQuestions(lessonId, nextWordType).map((c) => ({
-          key: c.key,
-          dir: 'conjugation',
-          lessonLabel: `Bài ${c.lessonId} (${DATA[c.lessonId]?.level})`,
-          prompt: `${c.beforeBlank} [ ___ ] ${c.afterBlank}`,
-          sub: c.vi,
-          beforeBlankRuby: c.beforeBlankRuby,
-          afterBlankRuby: c.afterBlankRuby,
-          baseHintRuby: c.baseHintRuby,
-          wordTypeLabel: c.wordTypeLabel,
-          clue: c.clue,
-          explanation: c.explanation,
-          speakText: c.fullSentence,
-          answer: c.answer,
-          choices: c.choices.map((ch) => ({ value: ch, label: ch })),
-          reviewTitle: c.fullSentence,
-          reviewRuby: `${c.beforeBlankRuby}${c.answer}${c.afterBlankRuby}`,
-          reviewSub: c.clue,
-          reviewMeaning: c.vi,
-        }));
+        const full = buildContextFormQuestionsForLessons(lessonIds, nextWordType).map(mapContextForm);
+        availableCount = full.length;
+        nextList = nextLimit === 'all' ? full : full.slice(0, nextLimit);
       } else if (dir === 'grammar') {
-        nextList = buildGrammarQuestions(lessonId).map((g) => ({
-          key: g.key,
-          dir: 'grammar',
-          prompt: g.detail,
-          sub: `Chọn mẫu ngữ pháp phù hợp (Bài ${g.lessonId})`,
-          answer: g.answer,
-          choices: g.choices.map((ch) => ({ value: ch, label: ch })),
-          reviewTitle: g.answer,
-          reviewMeaning: g.detail,
-        }));
+        const full = buildGrammarQuestionsForLessons(lessonIds).map(mapGrammar);
+        availableCount = full.length;
+        nextList = nextLimit === 'all' ? full : full.slice(0, nextLimit);
       } else {
         let source = activeVocab;
         if (dir === 'kanji-hira' || dir === 'hira-kanji') {
           const kanjiItems = source.filter((x) => x.v[1] && x.v[1] !== x.v[0]);
           if (kanjiItems.length > 0) source = kanjiItems;
         }
-        nextList = shuffle(source).map((item) => buildVocabQuestion(item, dir));
+        const full = shuffle(source).map((item) => buildVocabQuestion(item, dir));
+        availableCount = full.length;
+        nextList = nextLimit === 'all' ? full : full.slice(0, nextLimit);
       }
 
+      setTotalAvailable(availableCount);
       setQuestions(nextList);
       setIdx(0);
       setScore(0);
@@ -316,7 +395,7 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
       setFinished(false);
       if (!customQuestions) setWrong([]);
     },
-    [activeVocab, lessonId, wordTypeFilter]
+    [activeVocab, lessonIds, wordTypeFilter, questionLimit]
   );
 
   useEffect(() => {
@@ -324,11 +403,21 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
       setWordTypeFilter('all');
       return;
     }
-    initQuiz(quizDir, wordTypeFilter);
+    initQuiz(quizDir, wordTypeFilter, questionLimit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetKey, quizDir, lessonId, wordTypeFilter]);
+  }, [resetKey, quizDir, lessonId, wordTypeFilter, questionLimit]);
+
+  // Auto-switch sensible default question count when entering/exiting range or mixed mode
+  useEffect(() => {
+    setQuestionLimit(isRangeMode || quizDir === 'mixed' ? 20 : 'all');
+  }, [isRangeMode, quizDir]);
 
   const current = questions[idx];
+  const currentDir: QuizDirection = current?.dir ?? quizDir;
+  const supportsTyping = currentDir === 'particle' || currentDir === 'conjugation';
+  const activeInputMode: QuizInputMode = supportsTyping ? inputMode : 'choice';
+  const isFuriganaLockedOff = currentDir === 'kanji-hira' || currentDir === 'hira-kanji';
+  const effectiveFurigana = isFuriganaLockedOff ? false : showFurigana;
   const isLastQuestion = questions.length > 0 && idx === questions.length - 1;
   const answered = selectedChoice !== null;
 
@@ -336,13 +425,13 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
     if (!finished && !answered && activeInputMode === 'type') {
       inputRef.current?.focus();
     }
-  }, [idx, finished, answered, activeInputMode, quizDir]);
+  }, [idx, finished, answered, activeInputMode, currentDir]);
 
   const handleRetryWrong = () => {
     if (wrong.length === 0) return;
     const retryPool = [...wrong];
     setWrong([]);
-    initQuiz(quizDir, wordTypeFilter, retryPool);
+    initQuiz(quizDir, wordTypeFilter, 'all', retryPool);
   };
 
   const evaluateAnswer = (val: string) => {
@@ -379,7 +468,7 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
     }
     if (!isPureHiragana(cleaned)) {
       setTypeWarning(
-        quizDir === 'particle'
+        currentDir === 'particle'
           ? '⚠️ Chỉ chấp nhận Hiragana (ví dụ: は, が, を, に, で, から...). Hãy chuyển bàn phím sang Hiragana rồi thử lại!'
           : '⚠️ Chỉ chấp nhận Hiragana (không dùng Romaji hoặc Kanji). Hãy chuyển bàn phím sang Hiragana rồi thử lại!'
       );
@@ -426,17 +515,18 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
   const totalForAccuracy = answeredCount > 0 ? answeredCount : questions.length;
   const accuracy = totalForAccuracy > 0 ? Math.round((correctCount / totalForAccuracy) * 100) : 0;
 
-  const isGrammarPattern = quizDir === 'grammar';
-  const isParticle = quizDir === 'particle';
-  const isGrammarQuiz = quizDir === 'conjugation';
+  const isGrammarPattern = currentDir === 'grammar';
+  const isParticle = currentDir === 'particle';
+  const isGrammarQuiz = currentDir === 'conjugation';
   const isSentenceBlank = isParticle || isGrammarQuiz;
-  const isJpChoices = quizDir !== 'jp-vi';
+  const isJpChoices = currentDir !== 'jp-vi';
 
   const shouldShowBaseHint = answered || showBaseHint || peekHint;
   const shouldShowViMeaning = isParticle || answered || showViMeaning || peekHint;
   const canPeekHint = isGrammarQuiz && !answered && (!showBaseHint || !showViMeaning) && !peekHint;
 
   const quizTitleMap: Record<QuizDirection, string> = {
+    mixed: 'Quiz Trộn từ + NP',
     'jp-vi': 'Quiz Nhật → Việt',
     'vi-jp': 'Quiz Việt → Nhật',
     'kanji-hira': 'Quiz Kanji → Hira',
@@ -463,9 +553,9 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
           Tùy chọn hiển thị &amp; Dạng Quiz
         </div>
 
-        {/* Display toggles (Furigana / Từ gốc / Nghĩa / Chọn-Gõ) */}
+        {/* Display toggles (Furigana / Từ gốc / Nghĩa / Chọn-Gõ / Số câu) */}
         <div className="order-1 md:order-2 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-          {supportsFuriganaToggle && (
+          {showFuriganaControl && (
             <button
               type="button"
               onClick={() => {
@@ -482,7 +572,7 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
               あ Furi: {showFurigana ? 'Bật' : 'Tắt'}
             </button>
           )}
-          {isGrammarQuiz && (
+          {showConjugationControls && (
             <>
               <button
                 type="button"
@@ -515,7 +605,7 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
             </>
           )}
 
-          {supportsTyping && (
+          {showTypingControls && (
             <div className="flex flex-wrap items-center gap-1 bg-[#FAF8F5] p-0.5 rounded-lg border border-[#E7E2DA]">
               <button
                 type="button"
@@ -549,10 +639,32 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
               </button>
             </div>
           )}
+
+          {(totalAvailable > 10 || isRangeMode || quizDir === 'mixed') && (
+            <div className="flex flex-wrap items-center gap-0.5 bg-[#FAF8F5] p-0.5 rounded-lg border border-[#E7E2DA]">
+              {LENGTH_OPTIONS.map((opt) => (
+                <button
+                  key={String(opt.id)}
+                  type="button"
+                  onClick={() => {
+                    setQuestionLimit(opt.id);
+                    scrollQuizTopMobile();
+                  }}
+                  className={
+                    questionLimit === opt.id
+                      ? 'px-2 py-1 rounded-md text-[10px] font-bold bg-[#1E3A5F] text-white transition cursor-pointer whitespace-nowrap'
+                      : 'px-2 py-1 rounded-md text-[10px] font-bold text-gray-600 hover:bg-white transition cursor-pointer whitespace-nowrap'
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Word type filters for Quiz ngữ pháp */}
-        {isGrammarQuiz && (
+        {quizDir === 'conjugation' && (
           <div className="order-2 md:order-3 flex flex-wrap items-center gap-1 bg-[#FAF8F5] p-0.5 rounded-lg border border-[#E7E2DA] w-fit">
             {WORD_TYPES.map((wt) => {
               const count = contextCounts[wt.id];
@@ -702,23 +814,23 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
       ) : !current ? (
         <div className="py-10 text-center space-y-3">
           <div className="text-gray-500 text-sm">
-            Chưa có câu hỏi phù hợp cho Bài {lessonId}.
+            Chưa có câu hỏi phù hợp cho {isRangeMode ? 'phạm vi đang chọn' : `Bài ${lessonId}`}.
           </div>
-          {isGrammarQuiz && wordTypeFilter !== 'all' && (
+          {quizDir === 'conjugation' && wordTypeFilter !== 'all' && (
             <button
               type="button"
               onClick={() => setWordTypeFilter('all')}
               className="px-4 py-2 rounded-xl bg-[#1E3A5F] text-white text-xs font-bold cursor-pointer hover:bg-[#162C49]"
             >
-              Xem tất cả câu của Bài {lessonId} ({contextCounts.all})
+              Xem tất cả câu ({contextCounts.all})
             </button>
           )}
         </div>
       ) : (
         <div>
-          {/* Slim top status row: progress + score/streak/retry wrong */}
+          {/* Slim top status row: progress + lesson/type + score/streak/retry wrong */}
           <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold mb-1.5">
-            <div className="flex items-center gap-1.5 text-gray-500">
+            <div className="flex flex-wrap items-center gap-1.5 text-gray-500">
               <span className="text-[#1E3A5F]">
                 {idx + 1}/{questions.length}
               </span>
@@ -727,6 +839,23 @@ export function QuizMode({ lessonId, activeVocab, resetKey }: QuizModeProps) {
                   <span className="text-gray-300">•</span>
                   <span className="text-[#1E3A5F]">{current.lessonLabel}</span>
                 </>
+              )}
+              {quizDir === 'mixed' && (
+                <span className="px-1.5 py-0.5 rounded bg-[#D9534F]/10 border border-[#D9534F]/20 text-[#D9534F] text-[10px]">
+                  {currentDir === 'jp-vi'
+                    ? 'Nhật→Việt'
+                    : currentDir === 'vi-jp'
+                      ? 'Việt→Nhật'
+                      : currentDir === 'kanji-hira'
+                        ? 'Kanji→Hira'
+                        : currentDir === 'hira-kanji'
+                          ? 'Hira→Kanji'
+                          : currentDir === 'particle'
+                            ? 'Trợ từ'
+                            : currentDir === 'conjugation'
+                              ? 'Ngữ pháp'
+                              : 'Mẫu NP'}
+                </span>
               )}
               {isGrammarQuiz && current.wordTypeLabel && (
                 <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-[#1E3A5F] text-[10px]">

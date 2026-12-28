@@ -44,6 +44,24 @@ export function getSentencesForLesson(lessonId: string, scope: ScrambleScope): S
   return result.filter(isValidSentence);
 }
 
+export function getSentencesForLessons(lessonIds: string[]): SentenceItem[] {
+  const result: SentenceItem[] = [];
+  for (const id of lessonIds) {
+    const bank = SENTENCE_BANK[id];
+    if (!bank) continue;
+    bank.forEach((s) => {
+      result.push({
+        id: String(id),
+        vi: s[0],
+        gp: s[1],
+        chunks: s[2],
+        exp: s[3],
+      });
+    });
+  }
+  return result.filter(isValidSentence).sort(() => Math.random() - 0.5);
+}
+
 const PARTICLES = [
   'からは', 'までは', 'へは', 'には', 'では', 'とは', 'のも', 'にも', 'でも', 'へも',
   'から', 'まで', 'より', 'へも', 'とか', 'だけ', 'しか',

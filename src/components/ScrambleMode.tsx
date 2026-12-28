@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { DATA } from '../data/minnaData';
 import type { ScrambleDifficulty, ScrambleScope, SentenceItem } from '../types';
 import { speak } from '../utils/audio';
-import { buildScrambleChunks, getSentencesForLesson } from '../utils/scramble';
+import { buildScrambleChunks, getSentencesForLesson, getSentencesForLessons } from '../utils/scramble';
 
 interface ScrambleModeProps {
   lessonId: string;
+  lessonIds: string[];
+  isRangeMode: boolean;
 }
 
 interface ShuffleTile {
@@ -27,7 +29,7 @@ const DIFFICULTIES: { id: ScrambleDifficulty; label: string; desc: string }[] = 
   { id: 'hard', label: 'Khó', desc: 'Tách nhỏ & thêm 3 từ gây nhiễu' },
 ];
 
-export function ScrambleMode({ lessonId }: ScrambleModeProps) {
+export function ScrambleMode({ lessonId, lessonIds, isRangeMode }: ScrambleModeProps) {
   const [scope, setScope] = useState<ScrambleScope>('lesson');
   const [difficulty, setDifficulty] = useState<ScrambleDifficulty>('medium');
   const [showMeaning, setShowMeaning] = useState(true);
@@ -76,16 +78,20 @@ export function ScrambleMode({ lessonId }: ScrambleModeProps) {
 
   const restartSession = useCallback(
     (customPool: SentenceItem[] | null = null) => {
-      const nextPool = customPool || getSentencesForLesson(lessonId, scope);
-      setPool(nextPool);
+      const rawPool =
+        customPool ||
+        (isRangeMode
+          ? getSentencesForLessons(lessonIds).slice(0, 25)
+          : getSentencesForLesson(lessonId, scope));
+      setPool(rawPool);
       setIdx(0);
       setScore(0);
       setSolvedKeys(new Set());
       setWrongItems([]);
       setFinished(false);
-      loadItem(nextPool, 0, difficulty);
+      loadItem(rawPool, 0, difficulty);
     },
-    [lessonId, scope, difficulty, loadItem]
+    [lessonId, lessonIds, isRangeMode, scope, difficulty, loadItem]
   );
 
   useEffect(() => {
@@ -267,30 +273,36 @@ export function ScrambleMode({ lessonId }: ScrambleModeProps) {
               })}
             </div>
 
-            <div className="flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
-              <button
-                type="button"
-                onClick={() => setScope('lesson')}
-                className={
-                  scope === 'lesson'
-                    ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1E3A5F] text-white transition cursor-pointer'
-                    : 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-gray-600 hover:bg-white transition cursor-pointer'
-                }
-              >
-                Chỉ bài này
-              </button>
-              <button
-                type="button"
-                onClick={() => setScope('cumulative')}
-                className={
-                  scope === 'cumulative'
-                    ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1E3A5F] text-white transition cursor-pointer'
-                    : 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-gray-600 hover:bg-white transition cursor-pointer'
-                }
-              >
-                Ôn lũy kế
-              </button>
-            </div>
+            {isRangeMode ? (
+              <span className="px-2.5 py-1 rounded-xl bg-[#D9534F]/10 border border-[#D9534F]/25 text-[#D9534F] text-[11px] font-bold">
+                🔀 Trộn {lessonIds.length} bài
+              </span>
+            ) : (
+              <div className="flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
+                <button
+                  type="button"
+                  onClick={() => setScope('lesson')}
+                  className={
+                    scope === 'lesson'
+                      ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1E3A5F] text-white transition cursor-pointer'
+                      : 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-gray-600 hover:bg-white transition cursor-pointer'
+                  }
+                >
+                  Chỉ bài này
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScope('cumulative')}
+                  className={
+                    scope === 'cumulative'
+                      ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1E3A5F] text-white transition cursor-pointer'
+                      : 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-gray-600 hover:bg-white transition cursor-pointer'
+                  }
+                >
+                  Ôn lũy kế
+                </button>
+              </div>
+            )}
           </div>
 
           <button

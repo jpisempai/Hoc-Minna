@@ -352,11 +352,11 @@ const TYPE_LABEL_MAP: Record<'verb' | 'adj' | 'noun', string> = {
 
 const ALL_CONTEXT_ITEMS: RawContextItem[] = [...RAW_CONTEXT_ITEMS, ...EXTRA_CONTEXT_ITEMS];
 
-export function getContextFormCounts(lessonId: string): ContextFormCounts {
-  const lessonNum = Number(lessonId);
+export function getContextFormCountsForLessons(lessonIds: string[]): ContextFormCounts {
+  const idSet = new Set(lessonIds.map((id) => Number(id)));
   const counts: ContextFormCounts = { all: 0, verb: 0, adj: 0, noun: 0 };
   for (const item of ALL_CONTEXT_ITEMS) {
-    if (item[0] !== lessonNum) continue;
+    if (!idSet.has(item[0])) continue;
     if (!isPureHiragana(item[6])) continue;
     counts.all++;
     counts[item[1]]++;
@@ -364,20 +364,24 @@ export function getContextFormCounts(lessonId: string): ContextFormCounts {
   return counts;
 }
 
-export function buildContextFormQuestions(
-  lessonId: string,
+export function getContextFormCounts(lessonId: string): ContextFormCounts {
+  return getContextFormCountsForLessons([lessonId]);
+}
+
+export function buildContextFormQuestionsForLessons(
+  lessonIds: string[],
   wordTypeFilter: ConjugationWordType = 'all'
 ): ContextFormQuestion[] {
-  const lessonNum = Number(lessonId);
+  const idSet = new Set(lessonIds.map((id) => Number(id)));
 
-  const exactLesson = ALL_CONTEXT_ITEMS.filter((item) => {
-    if (item[0] !== lessonNum) return false;
+  const matched = ALL_CONTEXT_ITEMS.filter((item) => {
+    if (!idSet.has(item[0])) return false;
     if (!isPureHiragana(item[6])) return false;
     if (wordTypeFilter !== 'all' && item[1] !== wordTypeFilter) return false;
     return true;
   });
 
-  return shuffle(exactLesson).map((item, idx) => {
+  return shuffle(matched).map((item, idx) => {
     const [lId, wType, beforeBlank, afterBlank, baseHint, vi, answer, wrongChoices, clue, explanation] =
       item;
     const fullSentence = `${beforeBlank}${answer}${afterBlank}`.replace(/\s+/g, '');
@@ -400,4 +404,11 @@ export function buildContextFormQuestions(
       explanation,
     };
   });
+}
+
+export function buildContextFormQuestions(
+  lessonId: string,
+  wordTypeFilter: ConjugationWordType = 'all'
+): ContextFormQuestion[] {
+  return buildContextFormQuestionsForLessons([lessonId], wordTypeFilter);
 }

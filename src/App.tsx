@@ -7,12 +7,27 @@ import { MemoryMode } from './components/MemoryMode';
 import { QuizMode } from './components/QuizMode';
 import { ScrambleMode } from './components/ScrambleMode';
 import { ALL_LESSON_IDS, DATA } from './data/minnaData';
-import type { ActiveVocabItem, LevelFilter, SearchScope, StudyMode } from './types';
+import type { ActiveVocabItem, LevelFilter, SearchScope, StudyMode, StudyScope } from './types';
 import { makeVocabKey } from './types';
 import { stopAllAudio } from './utils/audio';
 
 const STAR_KEY = 'minna_v8_starred';
 const KNOWN_KEY = 'minna_v8_known';
+const RANGE_KEY = 'minna_v9_review_range';
+
+function loadRangeState(): { scope: StudyScope; from: number; to: number } {
+  try {
+    const raw = localStorage.getItem(RANGE_KEY);
+    if (!raw) return { scope: 'lesson', from: 1, to: 5 };
+    const parsed = JSON.parse(raw);
+    const scope: StudyScope = parsed?.scope === 'range' ? 'range' : 'lesson';
+    const from = Math.min(50, Math.max(1, Number(parsed?.from) || 1));
+    const to = Math.min(50, Math.max(from, Number(parsed?.to) || Math.min(50, from + 4)));
+    return { scope, from, to };
+  } catch {
+    return { scope: 'lesson', from: 1, to: 5 };
+  }
+}
 
 function loadSetFromStorage(key: string): Set<string> {
   try {
@@ -56,6 +71,21 @@ export default function App() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [starred, setStarred] = useState<Set<string>>(() => loadSetFromStorage(STAR_KEY));
   const [known, setKnown] = useState<Set<string>>(() => loadSetFromStorage(KNOWN_KEY));
+  const [initialRange] = useState(loadRangeState);
+  const [studyScope, setStudyScope] = useState<StudyScope>(initialRange.scope);
+  const [rangeFrom, setRangeFrom] = useState<number>(initialRange.from);
+  const [rangeTo, setRangeTo] = useState<number>(initialRange.to);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        RANGE_KEY,
+        JSON.stringify({ scope: studyScope, from: rangeFrom, to: rangeTo })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [studyScope, rangeFrom, rangeTo]);
 
   useEffect(() => {
     try {
@@ -84,6 +114,29 @@ export default function App() {
     : filteredLessonIds[0] || '1';
   const currentLesson = DATA[currentLessonId];
 
+  const isRangeActive = !starredMode && studyScope === 'range';
+
+  const activeLessonIds = useMemo<string[]>(() => {
+    if (starredMode) {
+      const idsWithStar = new Set<string>();
+      ALL_LESSON_IDS.forEach((id) => {
+        DATA[id].vocab.forEach((v) => {
+          if (starred.has(makeVocabKey(id, v))) idsWithStar.add(id);
+        });
+      });
+      return idsWithStar.size > 0 ? ALL_LESSON_IDS.filter((id) => idsWithStar.has(id)) : [currentLessonId];
+    }
+    if (studyScope === 'range') {
+      const start = Math.min(rangeFrom, rangeTo);
+      const end = Math.max(rangeFrom, rangeTo);
+      return ALL_LESSON_IDS.filter((id) => {
+        const n = Number(id);
+        return n >= start && n <= end;
+      });
+    }
+    return [currentLessonId];
+  }, [starredMode, starred, studyScope, rangeFrom, rangeTo, currentLessonId]);
+
   const activeVocab = useMemo<ActiveVocabItem[]>(() => {
     let list: ActiveVocabItem[] = [];
     if (starredMode) {
@@ -95,6 +148,12 @@ export default function App() {
       });
     } else if (searchQuery.trim() && searchScope === 'all') {
       filteredLessonIds.forEach((id) => {
+        DATA[id].vocab.forEach((v) => {
+          list.push({ id, v, key: makeVocabKey(id, v) });
+        });
+      });
+    } else if (studyScope === 'range') {
+      activeLessonIds.forEach((id) => {
         DATA[id].vocab.forEach((v) => {
           list.push({ id, v, key: makeVocabKey(id, v) });
         });
@@ -115,9 +174,12 @@ export default function App() {
       );
     }
     return list;
-  }, [starredMode, starred, searchQuery, searchScope, filteredLessonIds, currentLessonId]);
+  }, [starredMode, starred, searchQuery, searchScope, filteredLessonIds, studyScope, activeLessonIds, currentLessonId]);
 
-  const gameResetKey = `${levelFilter}|${starredMode}|${currentLessonId}|${searchScope}|${searchQuery.trim()}`;
+  const rangeLabel =
+    rangeFrom === rangeTo ? `Bài ${rangeFrom}` : `Bài ${rangeFrom}–${rangeTo}`;
+
+  const gameResetKey = `${levelFilter}|${starredMode}|${studyScope}|${rangeFrom}-${rangeTo}|${currentLessonId}|${searchScope}|${searchQuery.trim()}`;
 
   const handleSetLevelFilter = (lvl: LevelFilter) => {
     setLevelFilter(lvl);
@@ -141,7 +203,16 @@ export default function App() {
 
   const handleChangeLesson = (id: string) => {
     setLessonId(id);
+    setStudyScope('lesson');
     setStarredMode(false);
+    setFcIndex(0);
+  };
+
+  const applyRangePreset = (from: number, to: number) => {
+    setStudyScope('range');
+    setStarredMode(false);
+    setRangeFrom(from);
+    setRangeTo(to);
     setFcIndex(0);
   };
 
@@ -182,7 +253,9 @@ export default function App() {
 
   const miniStatusText = starredMode
     ? `★ Từ khó (${activeVocab.length} từ)`
-    : `[${currentLesson.level}] ${currentLesson.title} (${activeVocab.length} từ)`;
+    : isRangeActive
+      ? `🔀 Ôn ${rangeLabel} (${activeVocab.length} từ)`
+      : `[${currentLesson.level}] ${currentLesson.title} (${activeVocab.length} từ)`;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -337,42 +410,144 @@ export default function App() {
               </button>
             </div>
 
-            {/* Lesson Selector + Search Bar */}
+            {/* Lesson Selector / Range Selector + Search Bar */}
             <div className="flex flex-col lg:flex-row lg:items-center gap-2">
-              <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                <button
-                  type="button"
-                  onClick={handlePrevLesson}
-                  title="Bài trước"
-                  className="px-3 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 cursor-pointer"
-                >
-                  ←
-                </button>
-                <select
-                  value={currentLessonId}
-                  onChange={(e) => handleChangeLesson(e.target.value)}
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
-                >
-                  {filteredLessonIds.map((id) => {
-                    const l = DATA[id];
-                    return (
-                      <option key={id} value={id}>
-                        [{l.level}] {l.title} ({l.vocab.length} từ • {l.grammar.length} NP)
-                      </option>
-                    );
-                  })}
-                </select>
-                <button
-                  type="button"
-                  onClick={handleNextLesson}
-                  title="Bài tiếp theo"
-                  className="px-3 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 cursor-pointer"
-                >
-                  →
-                </button>
-                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#1E3A5F]/5 text-[#1E3A5F] text-xs font-bold whitespace-nowrap border border-[#1E3A5F]/15">
-                  {currentLesson.vocab.length} từ • {currentLesson.grammar.length} NP
-                </span>
+              <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+                {/* Scope toggle: 1 bài vs Trộn nhiều bài */}
+                <div className="flex items-center gap-0.5 bg-[#FAF8F5] p-0.5 rounded-xl border border-[#E7E2DA] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudyScope('lesson');
+                      setStarredMode(false);
+                      setFcIndex(0);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                      studyScope === 'lesson' && !starredMode
+                        ? 'bg-[#1E3A5F] text-white'
+                        : 'text-gray-600 hover:bg-white'
+                    }`}
+                  >
+                    1 bài
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudyScope('range');
+                      setStarredMode(false);
+                      setFcIndex(0);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+                      studyScope === 'range' && !starredMode
+                        ? 'bg-[#D9534F] text-white'
+                        : 'text-gray-600 hover:bg-white'
+                    }`}
+                  >
+                    🔀 Trộn bài
+                  </button>
+                </div>
+
+                {studyScope === 'range' && !starredMode ? (
+                  <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+                    <div className="flex items-center gap-1">
+                      <span className="text-[11px] font-bold text-gray-500">Từ</span>
+                      <select
+                        value={rangeFrom}
+                        onChange={(e) => {
+                          const nextFrom = Number(e.target.value);
+                          setRangeFrom(nextFrom);
+                          if (nextFrom > rangeTo) setRangeTo(nextFrom);
+                          setFcIndex(0);
+                        }}
+                        className="px-2 py-1.5 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
+                      >
+                        {ALL_LESSON_IDS.map((id) => (
+                          <option key={id} value={Number(id)}>
+                            Bài {id} ({DATA[id].level})
+                          </option>
+                        ))}
+                      </select>
+                      <span className="text-[11px] font-bold text-gray-500">→</span>
+                      <select
+                        value={rangeTo}
+                        onChange={(e) => {
+                          const nextTo = Number(e.target.value);
+                          setRangeTo(nextTo);
+                          if (nextTo < rangeFrom) setRangeFrom(nextTo);
+                          setFcIndex(0);
+                        }}
+                        className="px-2 py-1.5 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
+                      >
+                        {ALL_LESSON_IDS.map((id) => (
+                          <option key={id} value={Number(id)}>
+                            Bài {id} ({DATA[id].level})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {[
+                        { label: '1–5', from: 1, to: 5 },
+                        { label: '1–10', from: 1, to: 10 },
+                        { label: 'N5', from: 1, to: 25 },
+                        { label: 'N4', from: 26, to: 50 },
+                        { label: '1–50', from: 1, to: 50 },
+                      ].map((p) => {
+                        const active = rangeFrom === p.from && rangeTo === p.to;
+                        return (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => applyRangePreset(p.from, p.to)}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              active
+                                ? 'bg-[#D9534F] border-[#D9534F] text-white'
+                                : 'bg-[#FAF8F5] border-[#E7E2DA] text-gray-600 hover:bg-white'
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handlePrevLesson}
+                      title="Bài trước"
+                      className="px-3 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 cursor-pointer"
+                    >
+                      ←
+                    </button>
+                    <select
+                      value={currentLessonId}
+                      onChange={(e) => handleChangeLesson(e.target.value)}
+                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#E7E2DA] bg-white text-[#1E3A5F] font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
+                    >
+                      {filteredLessonIds.map((id) => {
+                        const l = DATA[id];
+                        return (
+                          <option key={id} value={id}>
+                            [{l.level}] {l.title} ({l.vocab.length} từ • {l.grammar.length} NP)
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleNextLesson}
+                      title="Bài tiếp theo"
+                      className="px-3 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-gray-100 text-[#1E3A5F] font-bold text-sm transition shrink-0 cursor-pointer"
+                    >
+                      →
+                    </button>
+                    <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#1E3A5F]/5 text-[#1E3A5F] text-xs font-bold whitespace-nowrap border border-[#1E3A5F]/15">
+                      {currentLesson.vocab.length} từ • {currentLesson.grammar.length} NP
+                    </span>
+                  </>
+                )}
               </div>
 
               {/* Search input */}
@@ -451,17 +626,21 @@ export default function App() {
           <div className="flex items-center gap-2">
             <span
               className={`px-2 py-0.5 rounded-md font-bold text-white ${
-                starredMode
+                starredMode || isRangeActive
                   ? 'bg-[#D9534F]'
                   : currentLesson.level === 'N5'
                     ? 'bg-[#1E3A5F]'
                     : 'bg-[#D9534F]'
               }`}
             >
-              {starredMode ? '★' : currentLesson.level}
+              {starredMode ? '★' : isRangeActive ? '🔀' : currentLesson.level}
             </span>
             <span className="font-bold text-[#1E3A5F] text-sm">
-              {starredMode ? 'Từ khó đã đánh dấu (toàn bộ 50 bài)' : currentLesson.title}
+              {starredMode
+                ? 'Từ khó đã đánh dấu (toàn bộ 50 bài)'
+                : isRangeActive
+                  ? `Ôn tổng hợp ${rangeLabel} (${activeLessonIds.length} bài)`
+                  : currentLesson.title}
             </span>
           </div>
           <div className="text-gray-500">
@@ -469,9 +648,11 @@ export default function App() {
               ? `Tìm thấy ${activeVocab.length} từ khó`
               : searchQuery.trim()
                 ? `Kết quả tìm kiếm: ${activeVocab.length} từ (${
-                    searchScope === 'all' ? 'toàn bộ cấp độ' : 'trong bài này'
+                    searchScope === 'all' ? 'toàn bộ cấp độ' : 'trong phạm vi đang chọn'
                   })`
-                : `${currentLesson.vocab.length} từ vựng & ${currentLesson.grammar.length} điểm ngữ pháp`}
+                : isRangeActive
+                  ? `${activeVocab.length} từ vựng & ngữ pháp từ ${activeLessonIds.length} bài`
+                  : `${currentLesson.vocab.length} từ vựng & ${currentLesson.grammar.length} điểm ngữ pháp`}
           </div>
         </div>
 
@@ -488,12 +669,20 @@ export default function App() {
         )}
 
         {mode === 'quiz' && (
-          <QuizMode lessonId={currentLessonId} activeVocab={activeVocab} resetKey={gameResetKey} />
+          <QuizMode
+            lessonId={currentLessonId}
+            lessonIds={activeLessonIds}
+            isRangeMode={isRangeActive}
+            activeVocab={activeVocab}
+            resetKey={gameResetKey}
+          />
         )}
 
         {mode === 'listening' && (
           <ListeningMode
             lessonId={currentLessonId}
+            lessonIds={activeLessonIds}
+            isRangeMode={isRangeActive}
             activeVocab={activeVocab}
             resetKey={gameResetKey}
           />
@@ -501,7 +690,13 @@ export default function App() {
 
         {mode === 'matching' && <MatchingMode activeVocab={activeVocab} resetKey={gameResetKey} />}
 
-        {mode === 'scramble' && <ScrambleMode lessonId={currentLessonId} />}
+        {mode === 'scramble' && (
+          <ScrambleMode
+            lessonId={currentLessonId}
+            lessonIds={activeLessonIds}
+            isRangeMode={isRangeActive}
+          />
+        )}
 
         {mode === 'memory' && <MemoryMode activeVocab={activeVocab} resetKey={gameResetKey} />}
 

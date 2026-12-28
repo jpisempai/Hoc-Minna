@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DATA, SENTENCE_BANK } from '../data/minnaData';
 import type { ActiveVocabItem, ListeningAnswerMode, ListeningType, SentenceItem } from '../types';
 import { speak, stopAllAudio } from '../utils/audio';
-import { getSentencesForLesson } from '../utils/scramble';
+import { getSentencesForLesson, getSentencesForLessons } from '../utils/scramble';
 
 interface ListeningModeProps {
   lessonId: string;
+  lessonIds: string[];
+  isRangeMode: boolean;
   activeVocab: ActiveVocabItem[];
   resetKey: string;
 }
@@ -38,12 +40,21 @@ function buildWordQuestion(item: ActiveVocabItem, answerMode: ListeningAnswerMod
 
   const lessonVocab = DATA[item.id]?.vocab || [];
   const choices = [correct];
+  const usedJp = new Set<string>([jp]);
+  const usedVi = new Set<string>([vi]);
+  const usedKanji = new Set<string>(kanji ? [kanji] : []);
   let guard = 0;
-  while (choices.length < 4 && guard < 120 && lessonVocab.length > 0) {
+  while (choices.length < 4 && guard < 160 && lessonVocab.length > 0) {
     guard++;
     const r = lessonVocab[Math.floor(Math.random() * lessonVocab.length)];
+    if (usedJp.has(r[0]) || usedVi.has(r[2]) || (r[1] && usedKanji.has(r[1]))) continue;
     const cand = answerMode === 'vi' ? r[2] : r[1] ? `${r[1]} (${r[0]})` : r[0];
-    if (!choices.includes(cand)) choices.push(cand);
+    if (!choices.includes(cand)) {
+      choices.push(cand);
+      usedJp.add(r[0]);
+      usedVi.add(r[2]);
+      if (r[1]) usedKanji.add(r[1]);
+    }
   }
 
   return {
@@ -109,7 +120,13 @@ function buildSentenceQuestion(
   };
 }
 
-export function ListeningMode({ lessonId, activeVocab, resetKey }: ListeningModeProps) {
+export function ListeningMode({
+  lessonId,
+  lessonIds,
+  isRangeMode,
+  activeVocab,
+  resetKey,
+}: ListeningModeProps) {
   const [listenType, setListenType] = useState<ListeningType>('word');
   const [answerMode, setAnswerMode] = useState<ListeningAnswerMode>('vi');
   const [autoPlay, setAutoPlay] = useState(true);
@@ -140,10 +157,15 @@ export function ListeningMode({ lessonId, activeVocab, resetKey }: ListeningMode
       if (customQuestions) {
         nextList = shuffle(customQuestions);
       } else if (nextType === 'word') {
-        nextList = shuffle(activeVocab).map((item) => buildWordQuestion(item, nextAnswerMode));
+        const shuffled = shuffle(activeVocab);
+        const capped = isRangeMode ? shuffled.slice(0, 25) : shuffled;
+        nextList = capped.map((item) => buildWordQuestion(item, nextAnswerMode));
       } else {
-        const sPool = getSentencesForLesson(lessonId, 'lesson');
-        nextList = shuffle(sPool).map((item) => buildSentenceQuestion(item, sPool, nextAnswerMode));
+        const sPool = isRangeMode
+          ? getSentencesForLessons(lessonIds)
+          : getSentencesForLesson(lessonId, 'lesson');
+        const capped = isRangeMode ? sPool.slice(0, 25) : sPool;
+        nextList = shuffle(capped).map((item) => buildSentenceQuestion(item, sPool, nextAnswerMode));
       }
 
       setQuestions(nextList);
@@ -158,7 +180,7 @@ export function ListeningMode({ lessonId, activeVocab, resetKey }: ListeningMode
       setFinished(false);
       if (!customQuestions) setWrongList([]);
     },
-    [activeVocab, lessonId]
+    [activeVocab, lessonId, lessonIds, isRangeMode]
   );
 
   useEffect(() => {

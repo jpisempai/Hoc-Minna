@@ -252,3 +252,19 @@ export function buildGrammarQuestions(lessonId: string): GrammarQuestion[] {
 
   return shuffle(questions);
 }
+
+export function buildParticleQuestionsForLessons(lessonIds: string[]): ParticleQuestion[] {
+  const combined: ParticleQuestion[] = [];
+  for (const id of lessonIds) {
+    combined.push(...buildParticleQuestions(id));
+  }
+  return shuffle(combined);
+}
+
+export function buildGrammarQuestionsForLessons(lessonIds: string[]): GrammarQuestion[] {
+  const combined: GrammarQuestion[] = [];
+  for (const id of lessonIds) {
+    combined.push(...buildGrammarQuestions(id));
+  }
+  return shuffle(combined);
+}
