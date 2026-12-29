@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DATA, SENTENCE_BANK } from '../data/minnaData';
+import { DATA } from '../data/minnaData';
 import type { ActiveVocabItem, ListeningAnswerMode, ListeningType, SentenceItem } from '../types';
 import { speak, stopAllAudio } from '../utils/audio';
+import { buildSentenceDistractors, buildWordDistractors } from '../utils/listeningDistractors';
 import { getSentencesForLesson, getSentencesForLessons } from '../utils/scramble';
 import { makeSessionId, type NotebookKind, recordAttemptResult } from '../utils/srs';
 
@@ -42,25 +43,7 @@ function shuffle<T>(arr: T[]): T[] {
 function buildWordQuestion(item: ActiveVocabItem, answerMode: ListeningAnswerMode): ListeningQuestion {
   const [jp, kanji, vi] = item.v;
   const correct = answerMode === 'vi' ? vi : kanji ? `${kanji} (${jp})` : jp;
-
-  const lessonVocab = DATA[item.id]?.vocab || [];
-  const choices = [correct];
-  const usedJp = new Set<string>([jp]);
-  const usedVi = new Set<string>([vi]);
-  const usedKanji = new Set<string>(kanji ? [kanji] : []);
-  let guard = 0;
-  while (choices.length < 4 && guard < 160 && lessonVocab.length > 0) {
-    guard++;
-    const r = lessonVocab[Math.floor(Math.random() * lessonVocab.length)];
-    if (usedJp.has(r[0]) || usedVi.has(r[2]) || (r[1] && usedKanji.has(r[1]))) continue;
-    const cand = answerMode === 'vi' ? r[2] : r[1] ? `${r[1]} (${r[0]})` : r[0];
-    if (!choices.includes(cand)) {
-      choices.push(cand);
-      usedJp.add(r[0]);
-      usedVi.add(r[2]);
-      if (r[1]) usedKanji.add(r[1]);
-    }
-  }
+  const choices = buildWordDistractors(item, answerMode);
 
   return {
     key: item.key,
@@ -69,7 +52,7 @@ function buildWordQuestion(item: ActiveVocabItem, answerMode: ListeningAnswerMod
     kanaSub: kanji && kanji !== jp ? jp : '',
     viMeaning: vi,
     answer: correct,
-    choices: shuffle(choices),
+    choices,
     lessonLabel: `Bài ${item.id} (${DATA[item.id]?.level})`,
     srsKey: `vocab::${item.id}::${jp}`,
     srsKind: 'vocab',
@@ -84,35 +67,7 @@ function buildSentenceQuestion(
 ): ListeningQuestion {
   const fullJp = item.chunks.join('');
   const correct = answerMode === 'vi' ? item.vi : fullJp;
-
-  const candidatePool: SentenceItem[] = [...lessonSentencePool];
-  if (candidatePool.length < 6) {
-    const isN4 = Number(item.id) >= 26;
-    const start = isN4 ? 26 : 1;
-    const end = isN4 ? 50 : 25;
-    for (let n = start; n <= end; n++) {
-      const bank = SENTENCE_BANK[String(n)];
-      if (!bank) continue;
-      bank.forEach((s) => {
-        candidatePool.push({
-          id: String(n),
-          vi: s[0],
-          gp: s[1],
-          chunks: s[2],
-          exp: s[3],
-        });
-      });
-    }
-  }
-
-  const choices = [correct];
-  let guard = 0;
-  while (choices.length < 4 && guard < 150 && candidatePool.length > 0) {
-    guard++;
-    const r = candidatePool[Math.floor(Math.random() * candidatePool.length)];
-    const cand = answerMode === 'vi' ? r.vi : r.chunks.join('');
-    if (!choices.includes(cand)) choices.push(cand);
-  }
+  const choices = buildSentenceDistractors(item, lessonSentencePool, answerMode);
 
   return {
     key: `${item.id}::${fullJp}`,
@@ -123,7 +78,7 @@ function buildSentenceQuestion(
     grammarPoint: item.gp,
     explanation: item.exp,
     answer: correct,
-    choices: shuffle(choices),
+    choices,
     lessonLabel: `Bài ${item.id} (${DATA[item.id]?.level})`,
     srsKey: `sentence::${item.id}::${fullJp}`,
     srsKind: 'sentence',
