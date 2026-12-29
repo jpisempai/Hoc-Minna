@@ -180,11 +180,25 @@ export function ListGrammarMode({
                           : 'hover:bg-[#FAF8F5] transition'
                       }
                     >
-                      <td className="px-4 py-3 jp-font font-bold text-[#1E3A5F]">{jp}</td>
+                      <td className="px-4 py-3 jp-font font-bold text-[#1E3A5F]">
+                        <div>{jp}</div>
+                        {(starredMode || searchScope === 'all') && (
+                          <span className="md:hidden inline-block mt-0.5 px-1.5 py-0.2 rounded bg-[#1E3A5F]/10 text-[#1E3A5F] text-[10px] font-bold">
+                            Bài {item.id}
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 jp-font text-gray-600">{kanji || '—'}</td>
                       <td className="px-4 py-3 font-semibold text-gray-900">{vi}</td>
                       <td className="px-4 py-3 text-xs text-gray-500 hidden md:table-cell">
-                        {note || (starredMode || searchScope === 'all' ? `Bài ${item.id}` : '')}
+                        {starredMode || searchScope === 'all' ? (
+                          <span>
+                            <span className="font-bold text-[#1E3A5F]">Bài {item.id}</span>
+                            {note ? ` • ${note}` : ''}
+                          </span>
+                        ) : (
+                          note
+                        )}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <button

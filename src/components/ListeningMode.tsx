@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DATA } from '../data/minnaData';
 import type { ActiveVocabItem, ListeningAnswerMode, ListeningType, SentenceItem } from '../types';
-import { speak, stopAllAudio } from '../utils/audio';
+import { chunksToSpeechText, speak, stopAllAudio } from '../utils/audio';
 import { buildSentenceDistractors, buildWordDistractors } from '../utils/listeningDistractors';
 import { getSentencesForLesson, getSentencesForLessons } from '../utils/scramble';
 import { makeSessionId, type NotebookKind, recordAttemptResult } from '../utils/srs';
+import { ShadowingPanel } from './ShadowingPanel';
 
 interface ListeningModeProps {
   lessonId: string;
@@ -71,7 +72,7 @@ function buildSentenceQuestion(
 
   return {
     key: `${item.id}::${fullJp}`,
-    speakText: fullJp,
+    speakText: chunksToSpeechText(item.chunks),
     jpDisplay: item.chunks.join(' '),
     kanaSub: '',
     viMeaning: item.vi,
@@ -153,6 +154,10 @@ export function ListeningMode({
   );
 
   useEffect(() => {
+    if (listenType === 'shadowing') {
+      stopAllAudio();
+      return;
+    }
     initSession(listenType, answerMode);
     return () => {
       stopAllAudio();
@@ -165,7 +170,7 @@ export function ListeningMode({
 
   // Auto-play audio when moving to a new question
   useEffect(() => {
-    if (finished || !current || !autoPlayRef.current) return;
+    if (listenType === 'shadowing' || finished || !current || !autoPlayRef.current) return;
     const t = window.setTimeout(() => {
       speak(current.speakText, 0.95);
       setHasPlayedOnce(true);
@@ -248,8 +253,9 @@ export function ListeningMode({
     initSession(listenType, answerMode, retry);
   };
 
-  // Keyboard shortcut: R to replay audio
+  // Keyboard shortcut: R to replay audio (quiz sub-tabs only; Shadowing handles its own keys)
   useEffect(() => {
+    if (listenType === 'shadowing') return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
@@ -260,88 +266,118 @@ export function ListeningMode({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, finished]);
+  }, [current, finished, listenType]);
 
   const answered = selectedChoice !== null;
   const totalForAccuracy = answeredCount > 0 ? answeredCount : questions.length;
   const accuracy = totalForAccuracy > 0 ? Math.round((correctCount / totalForAccuracy) * 100) : 0;
 
   return (
-    <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-[#E7E2DA] shadow-sm p-5 sm:p-7">
-      {/* Header controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#E7E2DA]">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
-            <button
-              type="button"
-              onClick={() => setListenType('word')}
-              className={
-                listenType === 'word'
-                  ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1E3A5F] text-white transition cursor-pointer'
-                  : 'px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white transition cursor-pointer'
-              }
-            >
-              Nghe từ
-            </button>
-            <button
-              type="button"
-              onClick={() => setListenType('sentence')}
-              className={
-                listenType === 'sentence'
-                  ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1E3A5F] text-white transition cursor-pointer'
-                  : 'px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white transition cursor-pointer'
-              }
-            >
-              Nghe câu
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
-            <button
-              type="button"
-              onClick={() => setAnswerMode('vi')}
-              className={
-                answerMode === 'vi'
-                  ? 'px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#1E3A5F] text-white transition cursor-pointer'
-                  : 'px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white transition cursor-pointer'
-              }
-            >
-              Chọn nghĩa Việt
-            </button>
-            <button
-              type="button"
-              onClick={() => setAnswerMode('jp')}
-              className={
-                answerMode === 'jp'
-                  ? 'px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#1E3A5F] text-white transition cursor-pointer'
-                  : 'px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white transition cursor-pointer'
-              }
-            >
-              Chọn chữ Nhật
-            </button>
-          </div>
+    <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-[#E7E2DA] shadow-sm p-3.5 sm:p-6 flex flex-col gap-3 sm:gap-4">
+      {/* Controls panel: bottom on mobile so audio + choices + Next fit first screen; top on desktop */}
+      <div className="order-2 md:order-1 flex flex-col gap-2 pt-3 md:pt-0 md:pb-3.5 border-t md:border-t-0 md:border-b border-[#E7E2DA]">
+        <div className="md:hidden text-[10px] font-bold uppercase tracking-wider text-gray-400">
+          Chế độ nghe &amp; Tùy chọn
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-bold flex-wrap">
-          <span className="px-2.5 py-1 rounded-lg bg-[#FAF8F5] border border-[#E7E2DA] text-[#1E3A5F]">
-            Điểm: {score}
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700">
-            🔥 Chuỗi: {streak}
-          </span>
-          {!finished && wrongList.length > 0 && (
-            <button
-              type="button"
-              onClick={handleRetryWrong}
-              className="px-2.5 py-1 rounded-lg bg-[#D9534F]/10 text-[#D9534F] hover:bg-[#D9534F]/20 cursor-pointer"
-            >
-              Ôn câu sai ({wrongList.length})
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
+              <button
+                type="button"
+                onClick={() => setListenType('word')}
+                className={
+                  listenType === 'word'
+                    ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1E3A5F] text-white transition cursor-pointer whitespace-nowrap'
+                    : 'px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white transition cursor-pointer whitespace-nowrap'
+                }
+              >
+                Nghe từ
+              </button>
+              <button
+                type="button"
+                onClick={() => setListenType('sentence')}
+                className={
+                  listenType === 'sentence'
+                    ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1E3A5F] text-white transition cursor-pointer whitespace-nowrap'
+                    : 'px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white transition cursor-pointer whitespace-nowrap'
+                }
+              >
+                Nghe câu
+              </button>
+              <button
+                type="button"
+                onClick={() => setListenType('shadowing')}
+                className={
+                  listenType === 'shadowing'
+                    ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-[#D9534F] text-white transition cursor-pointer whitespace-nowrap'
+                    : 'px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white transition cursor-pointer whitespace-nowrap'
+                }
+              >
+                🗣️ Shadowing
+              </button>
+            </div>
+
+            {listenType !== 'shadowing' && (
+              <div className="flex flex-wrap items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
+                <button
+                  type="button"
+                  onClick={() => setAnswerMode('vi')}
+                  className={
+                    answerMode === 'vi'
+                      ? 'px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#1E3A5F] text-white transition cursor-pointer whitespace-nowrap'
+                      : 'px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white transition cursor-pointer whitespace-nowrap'
+                  }
+                >
+                  Chọn nghĩa Việt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnswerMode('jp')}
+                  className={
+                    answerMode === 'jp'
+                      ? 'px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#1E3A5F] text-white transition cursor-pointer whitespace-nowrap'
+                      : 'px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-white transition cursor-pointer whitespace-nowrap'
+                  }
+                >
+                  Chọn chữ Nhật
+                </button>
+              </div>
+            )}
+          </div>
+
+          {listenType !== 'shadowing' && (
+            <div className="flex items-center gap-2 text-xs font-bold flex-wrap">
+              <span className="px-2.5 py-1 rounded-lg bg-[#FAF8F5] border border-[#E7E2DA] text-[#1E3A5F]">
+                Điểm: {score}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700">
+                🔥 Chuỗi: {streak}
+              </span>
+              {!finished && wrongList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRetryWrong}
+                  className="px-2.5 py-1 rounded-lg bg-[#D9534F]/10 text-[#D9534F] hover:bg-[#D9534F]/20 cursor-pointer"
+                >
+                  Ôn câu sai ({wrongList.length})
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
 
-      {finished ? (
+      {/* Main Listening / Shadowing / Summary area: first on mobile so learners answer and tap Next without scrolling */}
+      <div className="order-1 md:order-2">
+      {listenType === 'shadowing' ? (
+        <ShadowingPanel
+          lessonId={lessonId}
+          lessonIds={lessonIds}
+          isRangeMode={isRangeMode}
+          resetKey={resetKey}
+        />
+      ) : finished ? (
         <div className="py-4 text-center">
           <div className="text-4xl mb-2">
             {accuracy >= 80 ? '🎉' : accuracy >= 50 ? '👏' : '💪'}
@@ -427,7 +463,7 @@ export function ListeningMode({
       ) : (
         <div>
           {/* Progress bar */}
-          <div className="w-full h-1.5 bg-[#FAF8F5] rounded-full overflow-hidden mb-5 border border-[#E7E2DA]/60">
+          <div className="w-full h-1.5 bg-[#FAF8F5] rounded-full overflow-hidden mb-3 sm:mb-4 border border-[#E7E2DA]/60">
             <div
               className="h-full bg-[#1E3A5F] transition-all duration-300"
               style={{ width: `${((idx + (answered ? 1 : 0)) / questions.length) * 100}%` }}
@@ -435,8 +471,8 @@ export function ListeningMode({
           </div>
 
           {/* Listening Prompt Card */}
-          <div className="text-center mb-6">
-            <div className="flex items-center justify-center gap-2 text-xs font-bold text-gray-400 mb-3">
+          <div className="text-center mb-3.5 sm:mb-5">
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs font-bold text-gray-400 mb-2 sm:mb-3">
               <span>
                 Câu {idx + 1} / {questions.length}
               </span>
@@ -452,12 +488,12 @@ export function ListeningMode({
               )}
             </div>
 
-            <div className="rounded-2xl bg-[#FAF8F5] border border-[#E7E2DA] p-5 sm:p-6">
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <div className="rounded-2xl bg-[#FAF8F5] border border-[#E7E2DA] p-3.5 sm:p-5">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={handlePlayNormal}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#1E3A5F] hover:bg-[#162C49] text-white font-bold text-sm sm:text-base shadow-sm active:scale-95 transition cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl bg-[#1E3A5F] hover:bg-[#162C49] text-white font-bold text-sm sm:text-base shadow-sm active:scale-95 transition cursor-pointer"
                 >
                   <span>🔊</span>
                   <span>{hasPlayedOnce ? 'Nghe lại' : 'Phát âm thanh'}</span>
@@ -465,14 +501,14 @@ export function ListeningMode({
                 <button
                   type="button"
                   onClick={handlePlaySlow}
-                  className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl bg-white border border-[#E7E2DA] hover:border-[#1E3A5F] text-[#1E3A5F] font-bold text-xs sm:text-sm transition active:scale-95 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl bg-white border border-[#E7E2DA] hover:border-[#1E3A5F] text-[#1E3A5F] font-bold text-xs sm:text-sm transition active:scale-95 cursor-pointer"
                 >
                   <span>🐢</span>
                   <span>Nghe chậm</span>
                 </button>
               </div>
 
-              <div className="mt-3 flex items-center justify-center gap-3 text-xs text-gray-500">
+              <div className="mt-2.5 flex items-center justify-center gap-3 text-xs text-gray-500">
                 <button
                   type="button"
                   onClick={() => setAutoPlay((v) => !v)}
@@ -494,8 +530,8 @@ export function ListeningMode({
               </div>
 
               {answered ? (
-                <div className="mt-4 pt-4 border-t border-[#E7E2DA]">
-                  <div className="jp-font text-xl sm:text-2xl font-black text-[#1E3A5F] leading-snug">
+                <div className="mt-3 pt-3 border-t border-[#E7E2DA]">
+                  <div className="jp-font text-lg sm:text-2xl font-black text-[#1E3A5F] leading-snug">
                     {current.jpDisplay}
                   </div>
                   {current.kanaSub && (
@@ -503,15 +539,15 @@ export function ListeningMode({
                       {current.kanaSub}
                     </div>
                   )}
-                  <div className="text-sm font-semibold text-gray-700 mt-1.5">
+                  <div className="text-sm font-semibold text-gray-700 mt-1">
                     {current.viMeaning}
                   </div>
                   {current.explanation && (
-                    <div className="text-xs text-gray-500 mt-1">{current.explanation}</div>
+                    <div className="text-xs text-gray-500 mt-0.5">{current.explanation}</div>
                   )}
                 </div>
               ) : (
-                <p className="mt-4 text-xs font-medium text-gray-400">
+                <p className="mt-2.5 text-xs font-medium text-gray-400">
                   {listenType === 'word'
                     ? 'Hãy nghe từ tiếng Nhật và chọn đáp án đúng bên dưới'
                     : 'Hãy nghe cả câu tiếng Nhật và chọn đáp án đúng bên dưới'}
@@ -522,7 +558,7 @@ export function ListeningMode({
 
           {/* Options */}
           <div
-            className={`grid gap-3 mb-5 ${
+            className={`grid gap-2 sm:gap-2.5 mb-2.5 sm:mb-4 ${
               listenType === 'sentence' ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'
             }`}
           >
@@ -530,20 +566,20 @@ export function ListeningMode({
               const isSelected = selectedChoice === ch;
               const isCorrect = ch === current.answer;
               let cls =
-                'px-4 py-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-white hover:border-[#1E3A5F] text-left font-bold text-sm text-gray-800 transition cursor-pointer ';
+                'px-3.5 sm:px-4 py-2.5 sm:py-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] hover:bg-white hover:border-[#1E3A5F] text-left font-bold text-sm text-gray-800 transition cursor-pointer ';
               if (answered) {
                 if (isCorrect) {
                   cls =
-                    'px-4 py-3.5 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-800 text-left font-bold text-sm ';
+                    'px-3.5 sm:px-4 py-2.5 sm:py-3.5 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-800 text-left font-bold text-sm ';
                 } else if (isSelected) {
                   cls =
-                    'px-4 py-3.5 rounded-xl border-2 border-[#D9534F] bg-red-50 text-[#D9534F] text-left font-bold text-sm ';
+                    'px-3.5 sm:px-4 py-2.5 sm:py-3.5 rounded-xl border-2 border-[#D9534F] bg-red-50 text-[#D9534F] text-left font-bold text-sm ';
                 } else {
                   cls =
-                    'px-4 py-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] text-left font-bold text-sm text-gray-400 ';
+                    'px-3.5 sm:px-4 py-2.5 sm:py-3.5 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] text-left font-bold text-sm text-gray-400 ';
                 }
               }
-              if (answerMode === 'jp') cls += 'jp-font text-base';
+              if (answerMode === 'jp') cls += 'jp-font text-[15px] sm:text-base';
 
               return (
                 <button
@@ -561,7 +597,7 @@ export function ListeningMode({
 
           {/* Feedback */}
           <div
-            className={`min-h-[1.75rem] text-center text-sm font-bold mb-4 ${
+            className={`min-h-[1.5rem] text-center text-sm font-bold mb-2.5 sm:mb-3 ${
               !answered
                 ? ''
                 : selectedChoice === current.answer
@@ -577,12 +613,12 @@ export function ListeningMode({
           </div>
 
           {/* Footer buttons */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E7E2DA]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 sm:pt-3 border-t border-[#E7E2DA]">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => initSession(listenType, answerMode)}
-                className="px-3.5 py-2 rounded-xl border border-[#E7E2DA] text-xs font-bold text-gray-600 hover:bg-[#FAF8F5] cursor-pointer"
+                className="px-3 py-2 rounded-xl border border-[#E7E2DA] text-xs font-bold text-gray-600 hover:bg-[#FAF8F5] cursor-pointer"
               >
                 🔄 Làm lại
               </button>
@@ -590,9 +626,9 @@ export function ListeningMode({
                 <button
                   type="button"
                   onClick={handleFinishEarly}
-                  className="px-3.5 py-2 rounded-xl border border-[#1E3A5F]/20 bg-[#1E3A5F]/5 text-xs font-bold text-[#1E3A5F] hover:bg-[#1E3A5F]/10 cursor-pointer"
+                  className="px-3 py-2 rounded-xl border border-[#1E3A5F]/20 bg-[#1E3A5F]/5 text-xs font-bold text-[#1E3A5F] hover:bg-[#1E3A5F]/10 cursor-pointer"
                 >
-                  📊 Kết thúc & Tổng kết
+                  📊 Kết thúc
                 </button>
               )}
             </div>
@@ -606,6 +642,7 @@ export function ListeningMode({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

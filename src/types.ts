@@ -17,7 +17,7 @@ export type QuizDirection =
   | 'conjugation';
 export type QuizInputMode = 'choice' | 'type';
 export type ConjugationWordType = 'all' | 'verb' | 'adj' | 'noun';
-export type ListeningType = 'word' | 'sentence';
+export type ListeningType = 'word' | 'sentence' | 'shadowing';
 export type ListeningAnswerMode = 'vi' | 'jp';
 export type ScrambleScope = 'lesson' | 'cumulative';
 export type ScrambleDifficulty = 'easy' | 'medium' | 'hard';

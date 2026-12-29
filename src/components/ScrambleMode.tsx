@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DATA } from '../data/minnaData';
 import type { ScrambleDifficulty, ScrambleScope, SentenceItem } from '../types';
-import { speak } from '../utils/audio';
+import { chunksToSpeechText, speak } from '../utils/audio';
 import { buildScrambleChunks, getSentencesForLesson, getSentencesForLessons } from '../utils/scramble';
 import { makeSessionId, recordAttemptResult } from '../utils/srs';
 
@@ -180,7 +180,7 @@ export function ScrambleMode({
         setSolvedKeys((prev) => new Set(prev).add(currentKey));
         setScore((s) => s + 1);
       }
-      speak(targetStr);
+      speak(chunksToSpeechText(targetTokens));
     } else {
       const wrongPos = userChunks.findIndex((t, i) => t !== targetTokens[i]);
       setShaking(true);
@@ -204,7 +204,7 @@ export function ScrambleMode({
         meaning: currentItem.vi,
         clue: currentItem.gp,
         explanation: currentItem.exp,
-        speakText: currentItem.chunks.join(''),
+        speakText: chunksToSpeechText(currentItem.chunks),
         wrongAnswer: isRight ? undefined : userChunks.join(' '),
         sessionId: sessionIdRef.current,
       },
@@ -400,7 +400,7 @@ export function ScrambleMode({
                     </div>
                     <button
                       type="button"
-                      onClick={() => speak(w.chunks.join(''), 0.85)}
+                      onClick={() => speak(chunksToSpeechText(w.chunks), 0.85)}
                       className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-red-200 text-[#1E3A5F] text-xs font-bold cursor-pointer hover:bg-red-50"
                     >
                       🔊
@@ -475,14 +475,14 @@ export function ScrambleMode({
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
-                  onClick={() => speak(targetTokens.join(''), 0.95)}
+                  onClick={() => speak(chunksToSpeechText(targetTokens), 0.95)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#1E3A5F]/5 hover:bg-[#1E3A5F]/15 text-[#1E3A5F] text-xs font-bold transition cursor-pointer"
                 >
                   🔊 Nghe câu hoàn chỉnh
                 </button>
                 <button
                   type="button"
-                  onClick={() => speak(targetTokens.join(''), 0.7)}
+                  onClick={() => speak(chunksToSpeechText(targetTokens), 0.7)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white border border-[#E7E2DA] hover:border-[#1E3A5F] text-[#1E3A5F] text-xs font-bold transition cursor-pointer"
                 >
                   🐢 Nghe chậm

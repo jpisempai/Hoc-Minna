@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlashcardMode } from './components/FlashcardMode';
 import { ListGrammarMode } from './components/ListGrammarMode';
 import { ListeningMode } from './components/ListeningMode';
@@ -10,8 +10,9 @@ import { SrsNotebookMode } from './components/SrsNotebookMode';
 import { ALL_LESSON_IDS, DATA } from './data/minnaData';
 import type { ActiveVocabItem, LevelFilter, SearchScope, StudyMode, StudyScope } from './types';
 import { makeVocabKey } from './types';
-import { stopAllAudio } from './utils/audio';
+import { speak, stopAllAudio } from './utils/audio';
 import { getNotebookStats } from './utils/srs';
+import { searchVocabInLessons } from './utils/vocabSearch';
 
 const STAR_KEY = 'minna_v8_starred';
 const KNOWN_KEY = 'minna_v8_known';
@@ -69,7 +70,10 @@ export default function App() {
   const [starredMode, setStarredMode] = useState(false);
   const [lessonId, setLessonId] = useState('1');
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchScope, setSearchScope] = useState<SearchScope>('lesson');
+  const [searchScope, setSearchScope] = useState<SearchScope>('all');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<StudyMode>('flashcard');
   const [fcIndex, setFcIndex] = useState(0);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -80,6 +84,19 @@ export default function App() {
   const [rangeFrom, setRangeFrom] = useState<number>(initialRange.from);
   const [rangeTo, setRangeTo] = useState<number>(initialRange.to);
   const [notebookTick, setNotebookTick] = useState(0);
+
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target as Node)
+      ) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, []);
 
   const handleNotebookChange = () => {
     setNotebookTick((t) => t + 1);
@@ -157,12 +174,6 @@ export default function App() {
           if (starred.has(key)) list.push({ id, v, key });
         });
       });
-    } else if (searchQuery.trim() && searchScope === 'all') {
-      filteredLessonIds.forEach((id) => {
-        DATA[id].vocab.forEach((v) => {
-          list.push({ id, v, key: makeVocabKey(id, v) });
-        });
-      });
     } else if (studyScope === 'range') {
       activeLessonIds.forEach((id) => {
         DATA[id].vocab.forEach((v) => {
@@ -173,24 +184,32 @@ export default function App() {
       const l = DATA[currentLessonId];
       list = l.vocab.map((v) => ({ id: currentLessonId, v, key: makeVocabKey(currentLessonId, v) }));
     }
-
-    const q = searchQuery.trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (x) =>
-          x.v[0].toLowerCase().includes(q) ||
-          x.v[1].toLowerCase().includes(q) ||
-          x.v[2].toLowerCase().includes(q) ||
-          x.v[3].toLowerCase().includes(q)
-      );
-    }
     return list;
-  }, [starredMode, starred, searchQuery, searchScope, filteredLessonIds, studyScope, activeLessonIds, currentLessonId]);
+  }, [starredMode, starred, studyScope, activeLessonIds, currentLessonId]);
+
+  const trimmedSearch = searchQuery.trim();
+
+  const searchResults = useMemo<ActiveVocabItem[]>(() => {
+    if (!trimmedSearch) return [];
+    const targetLessonIds =
+      searchScope === 'all' ? ALL_LESSON_IDS : activeLessonIds;
+    return searchVocabInLessons(trimmedSearch, targetLessonIds);
+  }, [trimmedSearch, searchScope, activeLessonIds]);
+
+  const allLessonsSearchCount = useMemo<number>(() => {
+    if (!trimmedSearch || searchScope === 'all') return searchResults.length;
+    return searchVocabInLessons(trimmedSearch, ALL_LESSON_IDS).length;
+  }, [trimmedSearch, searchScope, searchResults.length]);
+
+  const listVocab = useMemo<ActiveVocabItem[]>(() => {
+    if (trimmedSearch) return searchResults;
+    return activeVocab;
+  }, [trimmedSearch, searchResults, activeVocab]);
 
   const rangeLabel =
     rangeFrom === rangeTo ? `Bài ${rangeFrom}` : `Bài ${rangeFrom}–${rangeTo}`;
 
-  const gameResetKey = `${levelFilter}|${starredMode}|${studyScope}|${rangeFrom}-${rangeTo}|${currentLessonId}|${searchScope}|${searchQuery.trim()}`;
+  const gameResetKey = `${levelFilter}|${starredMode}|${studyScope}|${rangeFrom}-${rangeTo}|${currentLessonId}`;
 
   const handleSetLevelFilter = (lvl: LevelFilter) => {
     setLevelFilter(lvl);
@@ -295,6 +314,22 @@ export default function App() {
 
             {/* Mobile Quick Action Buttons */}
             <div className="flex md:hidden items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileFiltersOpen(true);
+                  setSearchOpen(true);
+                  window.setTimeout(() => searchInputRef.current?.focus(), 60);
+                }}
+                title="Tìm kiếm từ vựng"
+                className={`w-9 h-9 rounded-xl border text-sm font-bold flex items-center justify-center active:scale-95 transition ${
+                  trimmedSearch
+                    ? 'bg-blue-50 border-blue-300 text-[#1E3A5F]'
+                    : 'bg-[#FAF8F5] border-[#E7E2DA] text-gray-600'
+                }`}
+              >
+                🔍
+              </button>
               <button
                 type="button"
                 onClick={handleToggleStarredMode}
@@ -565,30 +600,187 @@ export default function App() {
                 )}
               </div>
 
-              {/* Search input */}
-              <div className="relative w-full lg:w-80 shrink-0">
+              {/* Search input + instant results dropdown */}
+              <div ref={searchContainerRef} className="relative w-full lg:w-80 shrink-0">
                 <input
+                  ref={searchInputRef}
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setFcIndex(0);
+                  onFocus={() => {
+                    if (trimmedSearch) setSearchOpen(true);
                   }}
-                  placeholder="Tìm từ vựng (Nhật / Kanji / Việt)..."
-                  className="w-full pl-9 pr-16 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] focus:bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20"
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSearchQuery(next);
+                    setSearchOpen(Boolean(next.trim()));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setSearchQuery('');
+                      setSearchOpen(false);
+                    } else if (e.key === 'Enter' && trimmedSearch) {
+                      setMode('list');
+                      setSearchOpen(false);
+                      setMobileFiltersOpen(false);
+                    }
+                  }}
+                  placeholder="Tìm: Việt / Romaji / Kana / Kanji..."
+                  className={`w-full pl-9 py-2 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] focus:bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/20 ${
+                    searchQuery ? 'pr-[5.75rem]' : 'pr-[4.5rem]'
+                  }`}
                 />
-                <span className="absolute left-3 top-2.5 text-gray-400 text-sm">🔍</span>
+                <span className="absolute left-3 top-2.5 text-gray-400 text-sm pointer-events-none">
+                  🔍
+                </span>
+
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSearchOpen(false);
+                      searchInputRef.current?.focus();
+                    }}
+                    title="Xóa tìm kiếm"
+                    aria-label="Xóa tìm kiếm"
+                    className="absolute right-[3.85rem] top-1.5 w-6 h-6 rounded-full bg-gray-200/80 hover:bg-gray-300 text-gray-600 text-xs font-bold flex items-center justify-center cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
                     setSearchScope((prev) => (prev === 'lesson' ? 'all' : 'lesson'));
-                    setFcIndex(0);
+                    if (trimmedSearch) setSearchOpen(true);
                   }}
                   title="Đổi phạm vi tìm kiếm"
-                  className="absolute right-2 top-1.5 px-2 py-1 rounded-lg bg-white border border-[#E7E2DA] text-[10px] font-bold text-[#1E3A5F] hover:bg-gray-50 cursor-pointer"
+                  className="absolute right-2 top-1.5 px-2 py-1 rounded-lg bg-white border border-[#E7E2DA] text-[10px] font-bold text-[#1E3A5F] hover:bg-gray-50 cursor-pointer whitespace-nowrap"
                 >
-                  {searchScope === 'all' ? 'Tất cả' : 'Bài này'}
+                  {searchScope === 'all' ? '50 bài' : 'Bài này'}
                 </button>
+
+                {/* Instant search results dropdown */}
+                {searchOpen && trimmedSearch && (
+                  <div className="mt-1.5 md:mt-0 md:absolute md:right-0 md:top-full md:mt-1.5 md:w-[26rem] bg-white rounded-xl border border-[#E7E2DA] shadow-xl z-50 overflow-hidden">
+                    <div className="px-3 py-2 bg-[#FAF8F5] border-b border-[#E7E2DA] flex items-center justify-between gap-2 text-[11px] font-bold">
+                      <span className="text-[#1E3A5F]">
+                        {searchResults.length > 0
+                          ? `Tìm thấy ${searchResults.length} từ`
+                          : 'Không tìm thấy kết quả'}
+                        <span className="text-gray-400 font-semibold ml-1">
+                          ({searchScope === 'all' ? 'cả 50 bài' : isRangeActive ? rangeLabel : `Bài ${currentLessonId}`})
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSearchOpen(false)}
+                        className="text-gray-400 hover:text-gray-700 cursor-pointer"
+                      >
+                        Đóng ✕
+                      </button>
+                    </div>
+
+                    {searchResults.length === 0 ? (
+                      <div className="p-3.5 text-center space-y-2">
+                        <p className="text-xs text-gray-500">
+                          Không có từ khớp với &quot;<strong>{trimmedSearch}</strong>&quot;.
+                        </p>
+                        {searchScope === 'lesson' && allLessonsSearchCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setSearchScope('all')}
+                            className="px-3 py-1.5 rounded-lg bg-[#1E3A5F] text-white text-xs font-bold hover:bg-[#162C49] cursor-pointer"
+                          >
+                            Tìm trong cả 50 bài ({allLessonsSearchCount} từ)
+                          </button>
+                        ) : (
+                          <p className="text-[11px] text-gray-400">
+                            Thử gõ tiếng Việt có/không dấu, Romaji (vd: sensei), Kana hoặc Kanji.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="max-h-72 overflow-y-auto divide-y divide-[#F0ECE4]">
+                          {searchResults.slice(0, 12).map((item, i) => {
+                            const [jp, kanji, vi] = item.v;
+                            const isS = starred.has(item.key);
+                            return (
+                              <div
+                                key={`${item.key}-${i}`}
+                                className="px-3 py-2 hover:bg-[#FAF8F5] transition flex items-center justify-between gap-2"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleChangeLesson(item.id);
+                                    setMode('list');
+                                    setSearchQuery('');
+                                    setSearchOpen(false);
+                                    setMobileFiltersOpen(false);
+                                  }}
+                                  className="min-w-0 flex-1 text-left cursor-pointer"
+                                >
+                                  <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                                    <span className="jp-font text-sm font-bold text-[#1E3A5F]">
+                                      {jp}
+                                    </span>
+                                    {kanji && kanji !== jp && (
+                                      <span className="jp-font text-xs font-semibold text-gray-500">
+                                        {kanji}
+                                      </span>
+                                    )}
+                                    <span className="px-1.5 py-0.2 rounded bg-[#1E3A5F]/10 text-[#1E3A5F] text-[10px] font-bold">
+                                      B{item.id}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs text-gray-700 truncate mt-0.5">
+                                    {vi}
+                                  </div>
+                                </button>
+                                <div className="shrink-0 flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => speak(jp)}
+                                    title="Nghe phát âm"
+                                    className="w-7 h-7 rounded-lg bg-[#1E3A5F]/5 hover:bg-[#1E3A5F]/15 text-[#1E3A5F] text-xs flex items-center justify-center cursor-pointer"
+                                  >
+                                    🔊
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleStar(item.key)}
+                                    title="Đánh dấu từ khó"
+                                    className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm cursor-pointer ${
+                                      isS ? 'text-[#D9534F]' : 'text-gray-300 hover:text-[#D9534F]'
+                                    }`}
+                                  >
+                                    {isS ? '★' : '☆'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMode('list');
+                            setSearchOpen(false);
+                            setMobileFiltersOpen(false);
+                          }}
+                          className="w-full py-2 px-3 bg-[#FAF8F5] border-t border-[#E7E2DA] text-xs font-bold text-[#1E3A5F] hover:bg-[#1E3A5F]/10 transition cursor-pointer"
+                        >
+                          {searchResults.length > 12
+                            ? `Xem tất cả ${searchResults.length} kết quả trong Danh sách →`
+                            : 'Mở trong mục Danh sách →'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -688,9 +880,9 @@ export default function App() {
           <div className="text-gray-500">
             {starredMode
               ? `Tìm thấy ${activeVocab.length} từ khó`
-              : searchQuery.trim()
-                ? `Kết quả tìm kiếm: ${activeVocab.length} từ (${
-                    searchScope === 'all' ? 'toàn bộ cấp độ' : 'trong phạm vi đang chọn'
+              : mode === 'list' && trimmedSearch
+                ? `Kết quả tìm kiếm: ${listVocab.length} từ (${
+                    searchScope === 'all' ? 'cả 50 bài' : isRangeActive ? rangeLabel : `Bài ${currentLessonId}`
                   })`
                 : isRangeActive
                   ? `${activeVocab.length} từ vựng & ngữ pháp từ ${activeLessonIds.length} bài`
@@ -763,7 +955,7 @@ export default function App() {
         {mode === 'list' && (
           <ListGrammarMode
             lessonId={currentLessonId}
-            activeVocab={activeVocab}
+            activeVocab={listVocab}
             starredMode={starredMode}
             searchScope={searchScope}
             starred={starred}
