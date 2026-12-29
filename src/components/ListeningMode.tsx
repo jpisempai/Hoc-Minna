@@ -3,6 +3,7 @@ import { DATA, SENTENCE_BANK } from '../data/minnaData';
 import type { ActiveVocabItem, ListeningAnswerMode, ListeningType, SentenceItem } from '../types';
 import { speak, stopAllAudio } from '../utils/audio';
 import { getSentencesForLesson, getSentencesForLessons } from '../utils/scramble';
+import { makeSessionId, type NotebookKind, recordAttemptResult } from '../utils/srs';
 
 interface ListeningModeProps {
   lessonId: string;
@@ -10,6 +11,7 @@ interface ListeningModeProps {
   isRangeMode: boolean;
   activeVocab: ActiveVocabItem[];
   resetKey: string;
+  onNotebookChange?: () => void;
 }
 
 interface ListeningQuestion {
@@ -23,6 +25,9 @@ interface ListeningQuestion {
   answer: string;
   choices: string[];
   lessonLabel: string;
+  srsKey?: string;
+  srsKind?: NotebookKind;
+  srsLessonId?: string;
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -66,6 +71,9 @@ function buildWordQuestion(item: ActiveVocabItem, answerMode: ListeningAnswerMod
     answer: correct,
     choices: shuffle(choices),
     lessonLabel: `Bài ${item.id} (${DATA[item.id]?.level})`,
+    srsKey: `vocab::${item.id}::${jp}`,
+    srsKind: 'vocab',
+    srsLessonId: item.id,
   };
 }
 
@@ -117,6 +125,9 @@ function buildSentenceQuestion(
     answer: correct,
     choices: shuffle(choices),
     lessonLabel: `Bài ${item.id} (${DATA[item.id]?.level})`,
+    srsKey: `sentence::${item.id}::${fullJp}`,
+    srsKind: 'sentence',
+    srsLessonId: item.id,
   };
 }
 
@@ -126,6 +137,7 @@ export function ListeningMode({
   isRangeMode,
   activeVocab,
   resetKey,
+  onNotebookChange,
 }: ListeningModeProps) {
   const [listenType, setListenType] = useState<ListeningType>('word');
   const [answerMode, setAnswerMode] = useState<ListeningAnswerMode>('vi');
@@ -145,6 +157,7 @@ export function ListeningMode({
 
   const autoPlayRef = useRef(autoPlay);
   autoPlayRef.current = autoPlay;
+  const sessionIdRef = useRef<string>(makeSessionId('listen'));
 
   const initSession = useCallback(
     (
@@ -168,6 +181,7 @@ export function ListeningMode({
         nextList = shuffle(capped).map((item) => buildSentenceQuestion(item, sPool, nextAnswerMode));
       }
 
+      sessionIdRef.current = makeSessionId('listen');
       setQuestions(nextList);
       setIdx(0);
       setScore(0);
@@ -220,7 +234,8 @@ export function ListeningMode({
     if (!current || selectedChoice !== null) return;
     setSelectedChoice(ch);
     setAnsweredCount((c) => c + 1);
-    if (ch === current.answer) {
+    const isRight = ch === current.answer;
+    if (isRight) {
       setScore((s) => s + 10);
       setCorrectCount((c) => c + 1);
       setStreak((s) => {
@@ -231,6 +246,26 @@ export function ListeningMode({
     } else {
       setStreak(0);
       setWrongList((prev) => (prev.some((w) => w.key === current.key) ? prev : [...prev, current]));
+    }
+
+    if (current.srsKey && current.srsKind && current.srsLessonId) {
+      const updated = recordAttemptResult(
+        {
+          key: current.srsKey,
+          kind: current.srsKind,
+          lessonId: current.srsLessonId,
+          prompt: current.jpDisplay,
+          answer: current.kanaSub ? `${current.jpDisplay} (${current.kanaSub})` : current.jpDisplay,
+          meaning: current.viMeaning,
+          clue: current.grammarPoint,
+          explanation: current.explanation,
+          speakText: current.speakText,
+          wrongAnswer: isRight ? undefined : ch,
+          sessionId: sessionIdRef.current,
+        },
+        isRight
+      );
+      if (updated) onNotebookChange?.();
     }
   };
 

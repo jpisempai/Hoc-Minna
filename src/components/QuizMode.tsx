@@ -18,6 +18,11 @@ import {
   buildParticleQuestionsForLessons,
 } from '../utils/grammarQuiz';
 import { isPureHiragana } from '../utils/hiragana';
+import {
+  makeSessionId,
+  type NotebookKind,
+  recordAttemptResult,
+} from '../utils/srs';
 
 interface QuizModeProps {
   lessonId: string;
@@ -25,6 +30,7 @@ interface QuizModeProps {
   isRangeMode: boolean;
   activeVocab: ActiveVocabItem[];
   resetKey: string;
+  onNotebookChange?: () => void;
 }
 
 interface QuizChoice {
@@ -57,6 +63,10 @@ interface UnifiedQuestion {
   reviewRuby?: string;
   reviewSub?: string;
   reviewMeaning: string;
+  // Stable SRS / Error Notebook key
+  srsKey?: string;
+  srsKind?: NotebookKind;
+  srsLessonId?: string;
 }
 
 const FURIGANA_STORAGE_KEY = 'minna_quiz_furigana';
@@ -197,6 +207,9 @@ function buildVocabQuestion(q: ActiveVocabItem, dir: QuizDirection): UnifiedQues
     reviewRuby: kanji && kanji !== jp ? buildVocabRubyMarkup(kanji, jp) : jp,
     reviewSub: kanji && kanji !== jp ? jp : undefined,
     reviewMeaning: vi,
+    srsKey: `vocab::${q.id}::${jp}`,
+    srsKind: 'vocab',
+    srsLessonId: q.id,
   };
 }
 
@@ -206,6 +219,7 @@ export function QuizMode({
   isRangeMode,
   activeVocab,
   resetKey,
+  onNotebookChange,
 }: QuizModeProps) {
   const [quizDir, setQuizDir] = useState<QuizDirection>('jp-vi');
   const [inputMode, setInputMode] = useState<QuizInputMode>('choice');
@@ -234,6 +248,7 @@ export function QuizMode({
   const isComposingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const sessionIdRef = useRef<string>(makeSessionId('quiz'));
 
   const scrollQuizTopMobile = useCallback(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
@@ -284,6 +299,9 @@ export function QuizMode({
         reviewTitle: p.fullSentence,
         reviewRuby: p.fullSentenceRuby,
         reviewMeaning: p.vi,
+        srsKey: `particle::${p.lessonId}::${p.beforeBlank}___${p.afterBlank}`,
+        srsKind: 'particle',
+        srsLessonId: p.lessonId,
       });
 
       const mapContextForm = (
@@ -307,6 +325,9 @@ export function QuizMode({
         reviewRuby: `${c.beforeBlankRuby}${c.answer}${c.afterBlankRuby}`,
         reviewSub: c.clue,
         reviewMeaning: c.vi,
+        srsKey: `grammar_form::${c.lessonId}::${c.beforeBlank}___${c.afterBlank}`,
+        srsKind: 'grammar_form',
+        srsLessonId: c.lessonId,
       });
 
       const mapGrammar = (g: ReturnType<typeof buildGrammarQuestionsForLessons>[number]): UnifiedQuestion => ({
@@ -319,6 +340,9 @@ export function QuizMode({
         choices: g.choices.map((ch) => ({ value: ch, label: ch })),
         reviewTitle: g.answer,
         reviewMeaning: g.detail,
+        srsKey: `grammar::${g.lessonId}::${g.answer}`,
+        srsKind: 'grammar',
+        srsLessonId: g.lessonId,
       });
 
       const buildMixedVocab = (): UnifiedQuestion[] =>
@@ -380,6 +404,7 @@ export function QuizMode({
         nextList = nextLimit === 'all' ? full : full.slice(0, nextLimit);
       }
 
+      sessionIdRef.current = makeSessionId('quiz');
       setTotalAvailable(availableCount);
       setQuestions(nextList);
       setIdx(0);
@@ -439,7 +464,8 @@ export function QuizMode({
     setSelectedChoice(val);
     setTypeWarning('');
     setAnsweredCount((c) => c + 1);
-    if (val === current.answer) {
+    const isRight = val === current.answer;
+    if (isRight) {
       setScore((s) => s + 10);
       setCorrectCount((c) => c + 1);
       setStreak((s) => {
@@ -453,6 +479,30 @@ export function QuizMode({
     } else {
       setStreak(0);
       setWrong((prev) => (prev.some((w) => w.key === current.key) ? prev : [...prev, current]));
+    }
+
+    if (current.srsKey && current.srsKind && current.srsLessonId) {
+      const updated = recordAttemptResult(
+        {
+          key: current.srsKey,
+          kind: current.srsKind,
+          lessonId: current.srsLessonId,
+          prompt: current.reviewTitle,
+          promptRuby: current.reviewRuby,
+          answer: current.answer,
+          meaning: current.reviewMeaning,
+          clue: current.clue || current.grammarPoint,
+          explanation: current.explanation,
+          speakText: current.speakText,
+          beforeBlankRuby: current.beforeBlankRuby,
+          afterBlankRuby: current.afterBlankRuby,
+          baseHintRuby: current.baseHintRuby,
+          wrongAnswer: isRight ? undefined : val,
+          sessionId: sessionIdRef.current,
+        },
+        isRight
+      );
+      if (updated) onNotebookChange?.();
     }
   };
 

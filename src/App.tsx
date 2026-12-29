@@ -6,10 +6,12 @@ import { MatchingMode } from './components/MatchingMode';
 import { MemoryMode } from './components/MemoryMode';
 import { QuizMode } from './components/QuizMode';
 import { ScrambleMode } from './components/ScrambleMode';
+import { SrsNotebookMode } from './components/SrsNotebookMode';
 import { ALL_LESSON_IDS, DATA } from './data/minnaData';
 import type { ActiveVocabItem, LevelFilter, SearchScope, StudyMode, StudyScope } from './types';
 import { makeVocabKey } from './types';
 import { stopAllAudio } from './utils/audio';
+import { getNotebookStats } from './utils/srs';
 
 const STAR_KEY = 'minna_v8_starred';
 const KNOWN_KEY = 'minna_v8_known';
@@ -47,6 +49,7 @@ const DESKTOP_TABS: { id: StudyMode; label: string }[] = [
   { id: 'matching', label: '🧩 Game Nối Từ' },
   { id: 'scramble', label: '✍️ Ghép Câu' },
   { id: 'memory', label: '🃏 Lật Hình' },
+  { id: 'srs', label: '🧠 SRS & Lỗi sai' },
   { id: 'list', label: '📖 Danh sách & NP' },
 ];
 
@@ -54,9 +57,10 @@ const MOBILE_TABS: { id: StudyMode; icon: string; label: string }[] = [
   { id: 'flashcard', icon: '🎴', label: 'Thẻ' },
   { id: 'quiz', icon: '✅', label: 'Quiz' },
   { id: 'listening', icon: '🎧', label: 'Nghe' },
-  { id: 'matching', icon: '🧩', label: 'Nối từ' },
+  { id: 'matching', icon: '🧩', label: 'Nối' },
   { id: 'scramble', icon: '✍️', label: 'Ghép' },
   { id: 'memory', icon: '🃏', label: 'Lật' },
+  { id: 'srs', icon: '🧠', label: 'SRS' },
   { id: 'list', icon: '📖', label: 'Từ/NP' },
 ];
 
@@ -75,6 +79,13 @@ export default function App() {
   const [studyScope, setStudyScope] = useState<StudyScope>(initialRange.scope);
   const [rangeFrom, setRangeFrom] = useState<number>(initialRange.from);
   const [rangeTo, setRangeTo] = useState<number>(initialRange.to);
+  const [notebookTick, setNotebookTick] = useState(0);
+
+  const handleNotebookChange = () => {
+    setNotebookTick((t) => t + 1);
+  };
+
+  const srsStats = useMemo(() => getNotebookStats(), [notebookTick]);
 
   useEffect(() => {
     try {
@@ -600,13 +611,24 @@ export default function App() {
                 key={t.id}
                 type="button"
                 onClick={() => handleSwitchMode(t.id)}
-                className={`px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition cursor-pointer ${
+                className={`relative inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition cursor-pointer ${
                   mode === t.id
                     ? 'bg-[#1E3A5F] text-white shadow-sm'
                     : 'text-gray-600 hover:bg-[#FAF8F5]'
                 }`}
               >
-                {t.label}
+                <span>{t.label}</span>
+                {t.id === 'srs' && srsStats.dueNow > 0 && (
+                  <span
+                    className={`min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-black inline-flex items-center justify-center ${
+                      mode === 'srs'
+                        ? 'bg-[#D9534F] text-white'
+                        : 'bg-[#D9534F] text-white'
+                    }`}
+                  >
+                    {srsStats.dueNow > 99 ? '99+' : srsStats.dueNow}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -615,7 +637,7 @@ export default function App() {
 
       {/* Mobile Bottom Navigation Bar */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-t border-[#E7E2DA] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
-        <div className="grid grid-cols-7 gap-0.5 px-1 py-1.5">
+        <div className="grid grid-cols-8 gap-0.5 px-0.5 py-1.5">
           {MOBILE_TABS.map((t) => (
             <button
               key={t.id}
@@ -623,12 +645,17 @@ export default function App() {
               onClick={() => handleSwitchMode(t.id)}
               className={
                 mode === t.id
-                  ? 'flex flex-col items-center justify-center py-1 rounded-xl text-[#1E3A5F] bg-[#1E3A5F]/10 font-bold transition'
-                  : 'flex flex-col items-center justify-center py-1 rounded-xl text-gray-500 font-semibold transition'
+                  ? 'relative flex flex-col items-center justify-center py-1 rounded-xl text-[#1E3A5F] bg-[#1E3A5F]/10 font-bold transition'
+                  : 'relative flex flex-col items-center justify-center py-1 rounded-xl text-gray-500 font-semibold transition'
               }
             >
               <span className="text-base leading-none mb-0.5">{t.icon}</span>
-              <span className="text-[9px] leading-tight">{t.label}</span>
+              <span className="text-[9px] leading-tight whitespace-nowrap">{t.label}</span>
+              {t.id === 'srs' && srsStats.dueNow > 0 && (
+                <span className="absolute top-0.5 right-0.5 min-w-[0.95rem] h-[0.95rem] px-0.5 rounded-full bg-[#D9534F] text-white text-[8px] font-black leading-none flex items-center justify-center">
+                  {srsStats.dueNow > 99 ? '99+' : srsStats.dueNow}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -690,6 +717,7 @@ export default function App() {
             isRangeMode={isRangeActive}
             activeVocab={activeVocab}
             resetKey={gameResetKey}
+            onNotebookChange={handleNotebookChange}
           />
         )}
 
@@ -700,6 +728,7 @@ export default function App() {
             isRangeMode={isRangeActive}
             activeVocab={activeVocab}
             resetKey={gameResetKey}
+            onNotebookChange={handleNotebookChange}
           />
         )}
 
@@ -710,10 +739,26 @@ export default function App() {
             lessonId={currentLessonId}
             lessonIds={activeLessonIds}
             isRangeMode={isRangeActive}
+            onNotebookChange={handleNotebookChange}
           />
         )}
 
         {mode === 'memory' && <MemoryMode activeVocab={activeVocab} resetKey={gameResetKey} />}
+
+        {mode === 'srs' && (
+          <SrsNotebookMode
+            activeVocab={activeVocab}
+            scopeLabel={
+              starredMode
+                ? 'Từ khó'
+                : isRangeActive
+                  ? rangeLabel
+                  : `Bài ${currentLessonId}`
+            }
+            notebookTick={notebookTick}
+            onNotebookChange={handleNotebookChange}
+          />
+        )}
 
         {mode === 'list' && (
           <ListGrammarMode

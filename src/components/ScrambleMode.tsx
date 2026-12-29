@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DATA } from '../data/minnaData';
 import type { ScrambleDifficulty, ScrambleScope, SentenceItem } from '../types';
 import { speak } from '../utils/audio';
 import { buildScrambleChunks, getSentencesForLesson, getSentencesForLessons } from '../utils/scramble';
+import { makeSessionId, recordAttemptResult } from '../utils/srs';
 
 interface ScrambleModeProps {
   lessonId: string;
   lessonIds: string[];
   isRangeMode: boolean;
+  onNotebookChange?: () => void;
 }
 
 interface ShuffleTile {
@@ -29,7 +31,12 @@ const DIFFICULTIES: { id: ScrambleDifficulty; label: string; desc: string }[] = 
   { id: 'hard', label: 'Khó', desc: 'Tách nhỏ & thêm 3 từ gây nhiễu' },
 ];
 
-export function ScrambleMode({ lessonId, lessonIds, isRangeMode }: ScrambleModeProps) {
+export function ScrambleMode({
+  lessonId,
+  lessonIds,
+  isRangeMode,
+  onNotebookChange,
+}: ScrambleModeProps) {
   const [scope, setScope] = useState<ScrambleScope>('lesson');
   const [difficulty, setDifficulty] = useState<ScrambleDifficulty>('medium');
   const [showMeaning, setShowMeaning] = useState(true);
@@ -46,6 +53,7 @@ export function ScrambleMode({ lessonId, lessonIds, isRangeMode }: ScrambleModeP
   const [feedback, setFeedback] = useState<FeedbackState>({ kind: 'none' });
   const [shaking, setShaking] = useState(false);
   const [finished, setFinished] = useState(false);
+  const sessionIdRef = useRef<string>(makeSessionId('scramble'));
 
   const loadItem = useCallback(
     (items: SentenceItem[], itemIdx: number, diff: ScrambleDifficulty) => {
@@ -83,6 +91,7 @@ export function ScrambleMode({ lessonId, lessonIds, isRangeMode }: ScrambleModeP
         (isRangeMode
           ? getSentencesForLessons(lessonIds).slice(0, 25)
           : getSentencesForLesson(lessonId, scope));
+      sessionIdRef.current = makeSessionId('scramble');
       setPool(rawPool);
       setIdx(0);
       setScore(0);
@@ -164,7 +173,8 @@ export function ScrambleMode({ lessonId, lessonIds, isRangeMode }: ScrambleModeP
     const userStr = userChunks.join('');
     const targetStr = targetTokens.join('');
 
-    if (userStr === targetStr) {
+    const isRight = userStr === targetStr;
+    if (isRight) {
       setFeedback({ kind: 'ok', text: `🎉 Chính xác! ${targetTokens.join(' ')}` });
       if (!solvedKeys.has(currentKey)) {
         setSolvedKeys((prev) => new Set(prev).add(currentKey));
@@ -183,6 +193,24 @@ export function ScrambleMode({ lessonId, lessonIds, isRangeMode }: ScrambleModeP
         text: `Chưa đúng ở vị trí số ${wrongPos + 1}. Gợi ý cụm đúng ở vị trí đó: "${targetTokens[wrongPos]}"`,
       });
     }
+
+    const updated = recordAttemptResult(
+      {
+        key: `sentence::${currentItem.id}::${currentItem.chunks.join('')}`,
+        kind: 'sentence',
+        lessonId: currentItem.id,
+        prompt: currentItem.vi,
+        answer: currentItem.chunks.join(' '),
+        meaning: currentItem.vi,
+        clue: currentItem.gp,
+        explanation: currentItem.exp,
+        speakText: currentItem.chunks.join(''),
+        wrongAnswer: isRight ? undefined : userChunks.join(' '),
+        sessionId: sessionIdRef.current,
+      },
+      isRight
+    );
+    if (updated) onNotebookChange?.();
   };
 
   const handleNext = () => {
