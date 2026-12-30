@@ -61,7 +61,24 @@ export function MatchingMode({ activeVocab, resetKey }: MatchingModeProps) {
       return;
     }
 
-    const sample = [...activeVocab].sort(() => Math.random() - 0.5).slice(0, 6);
+    const shuffled = [...activeVocab].sort(() => Math.random() - 0.5);
+    const sample: ActiveVocabItem[] = [];
+    const usedJp = new Set<string>();
+    const usedVi = new Set<string>();
+    for (const item of shuffled) {
+      if (sample.length >= 6) break;
+      const jpDisp = item.v[1] || item.v[0];
+      const viDisp = item.v[2].trim().toLowerCase();
+      if (usedJp.has(jpDisp) || usedVi.has(viDisp)) continue;
+      usedJp.add(jpDisp);
+      usedVi.add(viDisp);
+      sample.push(item);
+    }
+    if (sample.length < 2) {
+      setTiles([]);
+      setTotalPairs(0);
+      return;
+    }
     const nextTiles: MatchTile[] = [];
     let uid = 0;
     sample.forEach((item, idx) => {

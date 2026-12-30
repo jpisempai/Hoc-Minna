@@ -7702,7 +7702,7 @@ export const DATA: Record<string, LessonData> = {
       ],
       [
         "つきます",
-        "",
+        "点きます",
         "sáng [điện -]",
         ""
       ],
@@ -17904,7 +17904,7 @@ export const SENTENCE_BANK: Record<string, SentenceTuple[]> = {
       "Thể thông thường + ので."
     ],
     [
-      "Vì bị đau bụng nên tôi xin về sớm.",
+      "Vì bị đau bụng nên tôi xin phép về sớm được không?",
       "～ので、～",
       [
         "おなかが",
@@ -19073,7 +19073,7 @@ export const SENTENCE_BANK: Record<string, SentenceTuple[]> = {
       "おめにかかります",
       [
         "おめに",
-        "かかれますて、",
+        "かかれて、",
         "うれしいです。"
       ],
       "おめにかかります là khiêm nhường ngữ của あいます."

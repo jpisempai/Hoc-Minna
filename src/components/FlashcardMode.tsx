@@ -54,7 +54,7 @@ export function FlashcardMode({
       <div className="max-w-xl mx-auto">
         <div className="bg-white border border-dashed border-[#D6CFC2] rounded-2xl p-10 text-center text-gray-500">
           <p className="text-base font-bold text-[#1E3A5F] mb-2">Không có từ vựng nào phù hợp</p>
-          <p className="text-sm">Hãy thử tắt bộ lọc &quot;Từ khó&quot; hoặc xóa từ khóa tìm kiếm.</p>
+          <p className="text-sm">Hãy thử tắt bộ lọc &quot;Từ khó&quot; hoặc chọn bài khác.</p>
         </div>
       </div>
     );

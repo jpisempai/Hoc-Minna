@@ -663,7 +663,7 @@ export default function App() {
 
                 {/* Instant search results dropdown */}
                 {searchOpen && trimmedSearch && (
-                  <div className="mt-1.5 md:mt-0 md:absolute md:right-0 md:top-full md:mt-1.5 md:w-[26rem] bg-white rounded-xl border border-[#E7E2DA] shadow-xl z-50 overflow-hidden">
+                  <div className="mt-1.5 md:absolute md:right-0 md:top-full md:w-[26rem] bg-white rounded-xl border border-[#E7E2DA] shadow-xl z-50 overflow-hidden">
                     <div className="px-3 py-2 bg-[#FAF8F5] border-b border-[#E7E2DA] flex items-center justify-between gap-2 text-[11px] font-bold">
                       <span className="text-[#1E3A5F]">
                         {searchResults.length > 0

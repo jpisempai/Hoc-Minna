@@ -71,7 +71,26 @@ export function MemoryMode({ activeVocab, resetKey }: MemoryModeProps) {
         return;
       }
 
-      const sample = [...pool].sort(() => Math.random() - 0.5).slice(0, nextSize);
+      const shuffled = [...pool].sort(() => Math.random() - 0.5);
+      const sample: ActiveVocabItem[] = [];
+      const usedA = new Set<string>();
+      const usedB = new Set<string>();
+      for (const item of shuffled) {
+        if (sample.length >= nextSize) break;
+        const [jp, kanji, vi] = item.v;
+        const isKK = nextMode === 'kanji-kana' && kanji && kanji !== jp;
+        const keyA = isKK ? kanji : kanji || jp;
+        const keyB = isKK ? jp : vi.trim().toLowerCase();
+        if (usedA.has(keyA) || usedB.has(keyB)) continue;
+        usedA.add(keyA);
+        usedB.add(keyB);
+        sample.push(item);
+      }
+      if (sample.length < 2) {
+        setCards([]);
+        setTotalPairs(0);
+        return;
+      }
       const nextCards: MemCard[] = [];
       let uid = 0;
       sample.forEach((item, idx) => {
