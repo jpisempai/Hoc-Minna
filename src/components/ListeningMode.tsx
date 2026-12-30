@@ -13,6 +13,8 @@ interface ListeningModeProps {
   isRangeMode: boolean;
   activeVocab: ActiveVocabItem[];
   resetKey: string;
+  initialType?: ListeningType;
+  initialTypeTick?: number;
   onNotebookChange?: () => void;
 }
 
@@ -93,11 +95,19 @@ export function ListeningMode({
   isRangeMode,
   activeVocab,
   resetKey,
+  initialType,
+  initialTypeTick,
   onNotebookChange,
 }: ListeningModeProps) {
-  const [listenType, setListenType] = useState<ListeningType>('word');
+  const [listenType, setListenType] = useState<ListeningType>(initialType || 'word');
   const [answerMode, setAnswerMode] = useState<ListeningAnswerMode>('vi');
   const [autoPlay, setAutoPlay] = useState(true);
+
+  useEffect(() => {
+    if (initialType) {
+      setListenType(initialType);
+    }
+  }, [initialType, initialTypeTick]);
 
   const [questions, setQuestions] = useState<ListeningQuestion[]>([]);
   const [idx, setIdx] = useState(0);

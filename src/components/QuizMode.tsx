@@ -17,7 +17,11 @@ import {
   buildGrammarQuestionsForLessons,
   buildParticleQuestionsForLessons,
 } from '../utils/grammarQuiz';
-import { isPureHiragana } from '../utils/hiragana';
+import {
+  convertReadingInputToHira,
+  isKanjiReadingMatch,
+  isPureHiragana,
+} from '../utils/hiragana';
 import {
   makeSessionId,
   type NotebookKind,
@@ -269,7 +273,10 @@ export function QuizMode({
   const contextCounts = getContextFormCountsForLessons(lessonIds);
   const showConjugationControls = quizDir === 'conjugation' || quizDir === 'mixed';
   const showTypingControls =
-    quizDir === 'particle' || quizDir === 'conjugation' || quizDir === 'mixed';
+    quizDir === 'kanji-hira' ||
+    quizDir === 'particle' ||
+    quizDir === 'conjugation' ||
+    quizDir === 'mixed';
   const showFuriganaControl =
     quizDir !== 'grammar' && quizDir !== 'kanji-hira' && quizDir !== 'hira-kanji';
 
@@ -439,7 +446,10 @@ export function QuizMode({
 
   const current = questions[idx];
   const currentDir: QuizDirection = current?.dir ?? quizDir;
-  const supportsTyping = currentDir === 'particle' || currentDir === 'conjugation';
+  const supportsTyping =
+    currentDir === 'kanji-hira' ||
+    currentDir === 'particle' ||
+    currentDir === 'conjugation';
   const activeInputMode: QuizInputMode = supportsTyping ? inputMode : 'choice';
   const isFuriganaLockedOff = currentDir === 'kanji-hira' || currentDir === 'hira-kanji';
   const effectiveFurigana = isFuriganaLockedOff ? false : showFurigana;
@@ -475,6 +485,8 @@ export function QuizMode({
       });
       if ((current.dir === 'particle' || current.dir === 'conjugation') && current.speakText) {
         speak(current.speakText);
+      } else if (current.dir === 'kanji-hira' && current.answer) {
+        speak(current.answer);
       }
     } else {
       setStreak(0);
@@ -514,6 +526,21 @@ export function QuizMode({
     const cleaned = typedInput.trim();
     if (!cleaned) {
       setTypeWarning('⚠️ Bạn chưa nhập câu trả lời!');
+      return;
+    }
+    if (currentDir === 'kanji-hira') {
+      const converted = convertReadingInputToHira(cleaned);
+      if (!converted) {
+        setTypeWarning(
+          '⚠️ Hãy nhập cách đọc bằng Hiragana hoặc Romaji (ví dụ: せんせい hoặc sensei), không dùng Kanji hay dấu tiếng Việt.'
+        );
+        return;
+      }
+      if (isKanjiReadingMatch(cleaned, current.answer)) {
+        evaluateAnswer(current.answer);
+      } else {
+        evaluateAnswer(converted);
+      }
       return;
     }
     if (!isPureHiragana(cleaned)) {
@@ -586,11 +613,17 @@ export function QuizMode({
     grammar: 'Quiz Ý nghĩa mẫu NP',
   };
 
+  const isKanjiHiraTyping = activeInputMode === 'type' && currentDir === 'kanji-hira';
+  const kanjiHiraPreview =
+    isKanjiHiraTyping && !answered && typedInput.trim().length > 0 && !isPureHiragana(typedInput.trim())
+      ? convertReadingInputToHira(typedInput.trim())
+      : '';
   const showNonHiraganaHint =
     activeInputMode === 'type' &&
     !answered &&
     typedInput.trim().length > 0 &&
-    !isPureHiragana(typedInput.trim());
+    !isPureHiragana(typedInput.trim()) &&
+    !(isKanjiHiraTyping && kanjiHiraPreview.length > 0);
 
   return (
     <div
@@ -685,7 +718,7 @@ export function QuizMode({
                     : 'px-2.5 py-1 rounded-md text-[11px] font-bold text-gray-600 hover:bg-white transition cursor-pointer whitespace-nowrap'
                 }
               >
-                ⌨️ Gõ Hira
+                {quizDir === 'kanji-hira' ? '⌨️ Tự gõ' : '⌨️ Gõ Hira'}
               </button>
             </div>
           )}
@@ -1060,15 +1093,18 @@ export function QuizMode({
               <label className="block text-[11px] font-bold text-gray-500 mb-1.5 text-center">
                 {isParticle
                   ? 'Nhập trợ từ bằng Hiragana:'
-                  : 'Nhập dạng đúng của từ bằng Hiragana:'}
+                  : currentDir === 'kanji-hira'
+                    ? 'Nhập cách đọc bằng Hiragana hoặc Romaji:'
+                    : 'Nhập dạng đúng của từ bằng Hiragana:'}
               </label>
               <div className="flex items-center gap-2">
                 <input
                   ref={inputRef}
                   type="text"
-                  lang="ja"
+                  lang={currentDir === 'kanji-hira' ? undefined : 'ja'}
                   autoComplete="off"
                   autoCorrect="off"
+                  autoCapitalize="none"
                   spellCheck={false}
                   disabled={answered}
                   value={typedInput}
@@ -1088,7 +1124,13 @@ export function QuizMode({
                       handleTypedSubmit();
                     }
                   }}
-                  placeholder={isParticle ? 'は, が, を, に...' : 'たべました, いかない...'}
+                  placeholder={
+                    isParticle
+                      ? 'は, が, を, に...'
+                      : currentDir === 'kanji-hira'
+                        ? 'せんせい hoặc sensei...'
+                        : 'たべました, いかない...'
+                  }
                   className={`flex-1 jp-font text-center text-base sm:text-lg font-bold px-3 py-2.5 rounded-xl border-2 focus:outline-none transition ${
                     answered
                       ? selectedChoice === current.answer
@@ -1110,10 +1152,19 @@ export function QuizMode({
                 )}
               </div>
 
+              {kanjiHiraPreview && !answered && !typeWarning && (
+                <div className="mt-2 px-3 py-1 rounded-xl bg-blue-50 border border-blue-200/80 text-[#1E3A5F] text-xs font-semibold text-center">
+                  Hiểu là:{' '}
+                  <span className="jp-font font-extrabold text-sm">{kanjiHiraPreview}</span>
+                </div>
+              )}
+
               {(typeWarning || showNonHiraganaHint) && !answered && (
                 <div className="mt-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold text-center">
                   {typeWarning ||
-                    'Chỉ chấp nhận ký tự Hiragana — hãy chuyển bàn phím sang Hiragana trước khi bấm Kiểm tra.'}
+                    (isKanjiHiraTyping
+                      ? 'Nhập cách đọc bằng Hiragana hoặc Romaji hợp lệ trước khi bấm Kiểm tra.'
+                      : 'Chỉ chấp nhận ký tự Hiragana — hãy chuyển bàn phím sang Hiragana trước khi bấm Kiểm tra.')}
                 </div>
               )}
             </div>

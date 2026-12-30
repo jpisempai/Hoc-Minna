@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Home } from 'lucide-react';
 import { FlashcardMode } from './components/FlashcardMode';
+import { HomePage } from './components/HomePage';
 import { ListGrammarMode } from './components/ListGrammarMode';
 import { ListeningMode } from './components/ListeningMode';
 import { MatchingMode } from './components/MatchingMode';
@@ -8,7 +10,14 @@ import { QuizMode } from './components/QuizMode';
 import { ScrambleMode } from './components/ScrambleMode';
 import { SrsNotebookMode } from './components/SrsNotebookMode';
 import { ALL_LESSON_IDS, DATA } from './data/minnaData';
-import type { ActiveVocabItem, LevelFilter, SearchScope, StudyMode, StudyScope } from './types';
+import type {
+  ActiveVocabItem,
+  LevelFilter,
+  ListeningType,
+  SearchScope,
+  StudyMode,
+  StudyScope,
+} from './types';
 import { makeVocabKey } from './types';
 import { speak, stopAllAudio } from './utils/audio';
 import { getNotebookStats } from './utils/srs';
@@ -44,14 +53,15 @@ function loadSetFromStorage(key: string): Set<string> {
 }
 
 const DESKTOP_TABS: { id: StudyMode; label: string }[] = [
-  { id: 'flashcard', label: '🎴 Flashcard' },
-  { id: 'quiz', label: '✅ Quiz' },
-  { id: 'listening', label: '🎧 Nghe & Chọn' },
-  { id: 'matching', label: '🧩 Game Nối Từ' },
-  { id: 'scramble', label: '✍️ Ghép Câu' },
-  { id: 'memory', label: '🃏 Lật Hình' },
-  { id: 'srs', label: '🧠 SRS & Lỗi sai' },
-  { id: 'list', label: '📖 Danh sách & NP' },
+  { id: 'home', label: 'Trang chủ' },
+  { id: 'flashcard', label: 'Flashcard' },
+  { id: 'quiz', label: 'Quiz' },
+  { id: 'listening', label: 'Nghe & Shadowing' },
+  { id: 'matching', label: 'Nối từ' },
+  { id: 'scramble', label: 'Ghép câu' },
+  { id: 'memory', label: 'Lật hình' },
+  { id: 'srs', label: 'SRS & Lỗi sai' },
+  { id: 'list', label: 'Từ vựng & NP' },
 ];
 
 const MOBILE_TABS: { id: StudyMode; icon: string; label: string }[] = [
@@ -74,7 +84,9 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [mode, setMode] = useState<StudyMode>('flashcard');
+  const [mode, setMode] = useState<StudyMode>('home');
+  const [listeningInitialType, setListeningInitialType] = useState<ListeningType | undefined>(undefined);
+  const [listeningInitialTick, setListeningInitialTick] = useState(0);
   const [fcIndex, setFcIndex] = useState(0);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [starred, setStarred] = useState<Set<string>>(() => loadSetFromStorage(STAR_KEY));
@@ -84,6 +96,44 @@ export default function App() {
   const [rangeFrom, setRangeFrom] = useState<number>(initialRange.from);
   const [rangeTo, setRangeTo] = useState<number>(initialRange.to);
   const [notebookTick, setNotebookTick] = useState(0);
+
+  const totalVocabCount = useMemo(
+    () => ALL_LESSON_IDS.reduce((sum, id) => sum + (DATA[id]?.vocab.length || 0), 0),
+    []
+  );
+
+  // Dynamic SEO canonical URL, og:url, and per-view document title
+  useEffect(() => {
+    const modeTitles: Record<StudyMode, string> = {
+      home: 'Kaze Academy – Học Tiếng Nhật N5 & N4 (50 Bài)',
+      flashcard: `Flashcard Bài ${lessonId} | Kaze Academy`,
+      quiz: `Quiz Ngữ Pháp & Từ Vựng | Kaze Academy`,
+      listening: `Luyện Nghe & Shadowing | Kaze Academy`,
+      matching: `Game Nối Từ Nhật–Việt | Kaze Academy`,
+      scramble: `Ghép Câu Tiếng Nhật | Kaze Academy`,
+      memory: `Game Lật Hình Kanji | Kaze Academy`,
+      srs: `Sổ Lỗi Sai & SRS Tự Động | Kaze Academy`,
+      list: `Từ Vựng & Ngữ Pháp 50 Bài | Kaze Academy`,
+    };
+    document.title = modeTitles[mode] || modeTitles.home;
+
+    const canonicalUrl = window.location.origin + window.location.pathname;
+    let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.setAttribute('href', canonicalUrl);
+
+    let ogUrlMeta = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+    if (!ogUrlMeta) {
+      ogUrlMeta = document.createElement('meta');
+      ogUrlMeta.setAttribute('property', 'og:url');
+      document.head.appendChild(ogUrlMeta);
+    }
+    ogUrlMeta.setAttribute('content', canonicalUrl);
+  }, [mode, lessonId]);
 
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
@@ -258,9 +308,16 @@ export default function App() {
     }
   };
 
-  const handleSwitchMode = (nextMode: StudyMode) => {
+  const handleSwitchMode = (nextMode: StudyMode, targetListeningType?: ListeningType) => {
     stopAllAudio();
+    if (nextMode === 'listening' && targetListeningType) {
+      setListeningInitialType(targetListeningType);
+      setListeningInitialTick((t) => t + 1);
+    }
     setMode(nextMode);
+    if (nextMode === 'home') {
+      setMobileFiltersOpen(false);
+    }
   };
 
   const handleToggleStar = (key: string) => {
@@ -281,12 +338,6 @@ export default function App() {
     });
   };
 
-  const miniStatusText = starredMode
-    ? `★ Từ khó (${activeVocab.length} từ)`
-    : isRangeActive
-      ? `🔀 Ôn ${rangeLabel} (${activeVocab.length} từ)`
-      : `[${currentLesson.level}] ${currentLesson.title} (${activeVocab.length} từ)`;
-
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top Header */}
@@ -296,32 +347,50 @@ export default function App() {
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setMobileFiltersOpen((prev) => !prev)}
-              className="flex items-center gap-2 sm:gap-3 min-w-0 text-left md:cursor-default"
+              onClick={() => handleSwitchMode('home')}
+              className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left cursor-pointer shrink-0"
+              title="Về Trang chủ Kaze Academy"
             >
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#1E3A5F] text-white flex items-center justify-center font-black jp-font text-base sm:text-lg shadow-sm shrink-0">
-                日
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#1E3A5F] text-white flex items-center justify-center font-black jp-font text-base shadow-sm shrink-0">
+                風
               </div>
-              <div className="min-w-0">
-                <h1 className="hidden sm:block text-lg font-extrabold text-[#1E3A5F] leading-tight truncate">
-                  Minna N5 &amp; N4 <span className="text-[#D9534F]">v9</span>
-                </h1>
-                <p className="text-xs text-[#1E3A5F] sm:text-gray-500 font-bold sm:font-semibold truncate flex items-center gap-1">
-                  {miniStatusText}
-                </p>
-              </div>
+              <span className="text-[15px] sm:text-lg font-extrabold text-[#1E3A5F] tracking-tight whitespace-nowrap shrink-0">
+                Kaze Academy{' '}
+                <span
+                  className={`${
+                    mode === 'home' ? 'inline' : 'hidden sm:inline'
+                  } font-bold text-[#2563EB]`}
+                >
+                  - N5 &amp; N4
+                </span>
+              </span>
             </button>
 
             {/* Mobile Quick Action Buttons */}
             <div className="flex md:hidden items-center gap-1.5 shrink-0">
+              {mode !== 'home' && (
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode('home')}
+                  title="Về Trang chủ"
+                  aria-label="Về Trang chủ"
+                  className="w-9 h-9 rounded-xl border border-[#E7E2DA] bg-[#FAF8F5] text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white flex items-center justify-center shrink-0 active:scale-95 transition"
+                >
+                  <Home className="w-4 h-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
+                  if (mode === 'home') {
+                    handleSwitchMode('list');
+                  }
                   setMobileFiltersOpen(true);
                   setSearchOpen(true);
                   window.setTimeout(() => searchInputRef.current?.focus(), 60);
                 }}
                 title="Tìm kiếm từ vựng"
+                aria-label="Tìm kiếm từ vựng"
                 className={`w-9 h-9 rounded-xl border text-sm font-bold flex items-center justify-center active:scale-95 transition ${
                   trimmedSearch
                     ? 'bg-blue-50 border-blue-300 text-[#1E3A5F]'
@@ -332,8 +401,12 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={handleToggleStarredMode}
+                onClick={() => {
+                  handleToggleStarredMode();
+                  if (mode === 'home') setMode('flashcard');
+                }}
                 title="Ôn từ khó"
+                aria-label="Ôn từ khó"
                 className={`w-9 h-9 rounded-xl border text-xs font-extrabold flex items-center justify-center active:scale-95 transition ${
                   starredMode
                     ? 'bg-[#D9534F] border-[#D9534F] text-white'
@@ -342,14 +415,16 @@ export default function App() {
               >
                 ★
               </button>
-              <button
-                type="button"
-                onClick={() => setMobileFiltersOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1 px-2.5 h-9 rounded-xl bg-[#1E3A5F] text-white text-xs font-bold shadow-sm active:scale-95 transition"
-              >
-                <span>Chọn bài</span>
-                <span className="text-[9px]">{mobileFiltersOpen ? '▲' : '▼'}</span>
-              </button>
+              {mode !== 'home' && (
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1 px-2.5 h-9 rounded-xl bg-[#1E3A5F] text-white text-xs font-bold shadow-sm whitespace-nowrap active:scale-95 transition"
+                >
+                  <span>Bài {currentLessonId}</span>
+                  <span className="text-[9px]">{mobileFiltersOpen ? '▲' : '▼'}</span>
+                </button>
+              )}
             </div>
 
             {/* Desktop Level filter tabs */}
@@ -401,11 +476,15 @@ export default function App() {
             </div>
           </div>
 
-          {/* Collapsible Controls Panel */}
+          {/* Collapsible Controls Panel (shown inside study modes, hidden on Home cover) */}
           <div
             className={`${
-              mobileFiltersOpen ? 'block' : 'hidden'
-            } md:block space-y-2.5 pt-2.5 pb-1 md:py-0 mt-2 md:mt-0 border-t md:border-t-0 border-[#E7E2DA] bg-white max-h-[75vh] overflow-y-auto md:max-h-none md:overflow-visible`}
+              mode === 'home'
+                ? 'hidden'
+                : mobileFiltersOpen
+                  ? 'block'
+                  : 'hidden md:block'
+            } space-y-2.5 pt-2.5 pb-1 md:py-0 mt-2 md:mt-0 border-t md:border-t-0 border-[#E7E2DA] bg-white max-h-[75vh] overflow-y-auto md:max-h-none md:overflow-visible`}
           >
             {/* Mobile Level filter tabs */}
             <div className="flex md:hidden flex-wrap items-center gap-1.5 bg-[#FAF8F5] p-1 rounded-xl border border-[#E7E2DA]">
@@ -797,33 +876,30 @@ export default function App() {
           </div>
 
           {/* Desktop Study Mode Tabs */}
-          <div className="hidden md:flex items-center gap-1.5 overflow-x-auto hide-scrollbar pt-0.5">
+          <nav
+            aria-label="Chế độ học tập"
+            className="hidden md:flex items-center gap-1 overflow-x-auto hide-scrollbar pt-0.5"
+          >
             {DESKTOP_TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => handleSwitchMode(t.id)}
-                className={`relative inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition cursor-pointer ${
+                className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
                   mode === t.id
                     ? 'bg-[#1E3A5F] text-white shadow-sm'
-                    : 'text-gray-600 hover:bg-[#FAF8F5]'
+                    : 'text-gray-600 hover:bg-[#FAF8F5] hover:text-[#1E3A5F]'
                 }`}
               >
                 <span>{t.label}</span>
                 {t.id === 'srs' && srsStats.dueNow > 0 && (
-                  <span
-                    className={`min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-black inline-flex items-center justify-center ${
-                      mode === 'srs'
-                        ? 'bg-[#D9534F] text-white'
-                        : 'bg-[#D9534F] text-white'
-                    }`}
-                  >
+                  <span className="min-w-[1.2rem] h-4.5 px-1.5 rounded-full bg-[#D9534F] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
                     {srsStats.dueNow > 99 ? '99+' : srsStats.dueNow}
                   </span>
                 )}
               </button>
             ))}
-          </div>
+          </nav>
         </div>
       </header>
 
@@ -854,41 +930,83 @@ export default function App() {
       </nav>
 
       {/* Main Workspace */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 pt-2.5 sm:pt-5 pb-24 md:pb-6">
-        {/* Status Strip */}
-        <div className="hidden sm:flex mb-5 px-4 py-2.5 rounded-xl bg-white border border-[#E7E2DA] flex-wrap items-center justify-between gap-2 text-xs font-medium text-gray-600">
-          <div className="flex items-center gap-2">
-            <span
-              className={`px-2 py-0.5 rounded-md font-bold text-white ${
-                starredMode || isRangeActive
-                  ? 'bg-[#D9534F]'
-                  : currentLesson.level === 'N5'
-                    ? 'bg-[#1E3A5F]'
-                    : 'bg-[#D9534F]'
-              }`}
-            >
-              {starredMode ? '★' : isRangeActive ? '🔀' : currentLesson.level}
-            </span>
-            <span className="font-bold text-[#1E3A5F] text-sm">
+      <main
+        className={`flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 pb-24 md:pb-6 ${
+          mode === 'home' ? 'pt-3 sm:pt-4' : 'pt-3 sm:pt-5'
+        }`}
+      >
+        {/* Sub-page Top Bar with Back to Home Button */}
+        {mode !== 'home' && (
+          <div className="flex mb-3 sm:mb-5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-white border border-[#E7E2DA] flex-wrap items-center justify-between gap-2 text-xs font-medium text-gray-600">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('home')}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#FAF8F5] hover:bg-[#1E3A5F] text-[#1E3A5F] hover:text-white border border-[#E7E2DA] hover:border-[#1E3A5F] text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98]"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Trang chủ</span>
+              </button>
+              <span aria-hidden="true" className="hidden sm:inline-block w-px h-4 bg-[#E7E2DA]" />
+              <span
+                className={`px-2 py-0.5 rounded-md font-bold text-white shrink-0 ${
+                  starredMode || isRangeActive
+                    ? 'bg-[#D9534F]'
+                    : currentLesson.level === 'N5'
+                      ? 'bg-[#1E3A5F]'
+                      : 'bg-[#D9534F]'
+                }`}
+              >
+                {starredMode ? '★' : isRangeActive ? '🔀' : currentLesson.level}
+              </span>
+              <span className="font-bold text-[#1E3A5F] text-xs sm:text-sm truncate">
+                {starredMode
+                  ? 'Từ khó (50 bài)'
+                  : isRangeActive
+                    ? `Ôn ${rangeLabel} (${activeLessonIds.length} bài)`
+                    : currentLesson.title}
+              </span>
+            </div>
+            <div className="hidden sm:block text-gray-500 tabular-nums shrink-0">
               {starredMode
-                ? 'Từ khó đã đánh dấu (toàn bộ 50 bài)'
-                : isRangeActive
-                  ? `Ôn tổng hợp ${rangeLabel} (${activeLessonIds.length} bài)`
-                  : currentLesson.title}
-            </span>
+                ? `Tìm thấy ${activeVocab.length} từ khó`
+                : mode === 'list' && trimmedSearch
+                  ? `Kết quả tìm kiếm: ${listVocab.length} từ (${
+                      searchScope === 'all' ? 'cả 50 bài' : isRangeActive ? rangeLabel : `Bài ${currentLessonId}`
+                    })`
+                  : isRangeActive
+                    ? `${activeVocab.length} từ vựng & ngữ pháp từ ${activeLessonIds.length} bài`
+                    : `${currentLesson.vocab.length} từ vựng & ${currentLesson.grammar.length} điểm ngữ pháp`}
+            </div>
           </div>
-          <div className="text-gray-500">
-            {starredMode
-              ? `Tìm thấy ${activeVocab.length} từ khó`
-              : mode === 'list' && trimmedSearch
-                ? `Kết quả tìm kiếm: ${listVocab.length} từ (${
-                    searchScope === 'all' ? 'cả 50 bài' : isRangeActive ? rangeLabel : `Bài ${currentLessonId}`
-                  })`
-                : isRangeActive
-                  ? `${activeVocab.length} từ vựng & ngữ pháp từ ${activeLessonIds.length} bài`
-                  : `${currentLesson.vocab.length} từ vựng & ${currentLesson.grammar.length} điểm ngữ pháp`}
-          </div>
-        </div>
+        )}
+
+        {mode === 'home' && (
+          <HomePage
+            currentLessonId={currentLessonId}
+            totalVocabCount={totalVocabCount}
+            knownCount={known.size}
+            starredCount={starred.size}
+            srsDueCount={srsStats.dueNow}
+            srsTotalCount={srsStats.totalSrs}
+            onStartMode={(nextMode, targetListeningType) =>
+              handleSwitchMode(nextMode, targetListeningType)
+            }
+            onOpenStarred={() => {
+              setStarredMode(true);
+              setFcIndex(0);
+              handleSwitchMode('flashcard');
+            }}
+            onOpenSearch={() => {
+              handleSwitchMode('list');
+              setSearchScope('all');
+              window.setTimeout(() => {
+                setSearchOpen(true);
+                searchInputRef.current?.focus();
+              }, 80);
+            }}
+          />
+        )}
 
         {mode === 'flashcard' && (
           <FlashcardMode
@@ -920,6 +1038,8 @@ export default function App() {
             isRangeMode={isRangeActive}
             activeVocab={activeVocab}
             resetKey={gameResetKey}
+            initialType={listeningInitialType}
+            initialTypeTick={listeningInitialTick}
             onNotebookChange={handleNotebookChange}
           />
         )}

@@ -1,6 +1,6 @@
 {
   "name": "Minna no Nihongo N5 & N4",
-  "description": "Ứng dụng ôn tập từ vựng, ngữ pháp và ghép câu Minna no Nihongo 50 bài (N5 & N4) với Flashcard, Quiz 2 chiều, Nối từ, Ghép câu và Lật hình.",
+  "description": "Kaze Academy – Nền tảng tự học tiếng Nhật N5 & N4 (50 bài Minna): 2.010 từ vựng, 500 câu ví dụ, Shadowing ghi âm, Nghe chọn câu chuẩn trợ từ, Sổ lỗi sai SRS tự động, Flashcard, Quiz, Ghép câu và trò chơi ôn tập.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
