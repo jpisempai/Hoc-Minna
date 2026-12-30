@@ -80,7 +80,7 @@ export function HomePage({
     {
       id: 'shadowing',
       title: 'Shadowing & Ghi âm',
-      hook: 'Nghe từng cụm, tự lặp & thu giọng so sánh',
+      hook: 'Tập nói trôi chảy, phản xạ mở miệng nhanh hơn',
       stat: 'Luyện nói',
       icon: Mic,
       iconBoxClass:
@@ -93,7 +93,7 @@ export function HomePage({
     {
       id: 'listening-sentence',
       title: 'Nghe câu thực chiến',
-      hook: 'Đọc chuẩn trợ từ は·へ·を, đáp án nhiễu khó',
+      hook: 'Rèn phản xạ nghe hiểu cả câu, tránh đoán mẹo',
       stat: '500 câu',
       icon: Headphones,
       iconBoxClass:
@@ -106,7 +106,7 @@ export function HomePage({
     {
       id: 'srs',
       title: 'Sổ lỗi sai & SRS',
-      hook: 'Tự lưu câu sai, đúng 3 phiên mới gỡ',
+      hook: 'Khắc phục triệt để câu hay sai nhờ lặp lại thông minh',
       stat:
         srsDueCount > 0
           ? `${srsDueCount} cần ôn hôm nay`
