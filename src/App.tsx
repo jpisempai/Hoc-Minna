@@ -20,7 +20,7 @@ import type {
 } from './types';
 import { makeVocabKey } from './types';
 import { speak, stopAllAudio } from './utils/audio';
-import { getNotebookStats } from './utils/srs';
+import { getDailyMissionStats, getNotebookStats } from './utils/srs';
 import { searchVocabInLessons } from './utils/vocabSearch';
 
 const STAR_KEY = 'minna_v8_starred';
@@ -153,6 +153,7 @@ export default function App() {
   };
 
   const srsStats = useMemo(() => getNotebookStats(), [notebookTick]);
+  const dailyMission = useMemo(() => getDailyMissionStats(), [notebookTick]);
 
   useEffect(() => {
     try {
@@ -315,6 +316,9 @@ export default function App() {
       setListeningInitialTick((t) => t + 1);
     }
     setMode(nextMode);
+    if (nextMode === 'home' || nextMode === 'srs') {
+      setNotebookTick((t) => t + 1);
+    }
     if (nextMode === 'home') {
       setMobileFiltersOpen(false);
     }
@@ -989,6 +993,7 @@ export default function App() {
             starredCount={starred.size}
             srsDueCount={srsStats.dueNow}
             srsTotalCount={srsStats.totalSrs}
+            dailyMission={dailyMission}
             onStartMode={(nextMode, targetListeningType) =>
               handleSwitchMode(nextMode, targetListeningType)
             }

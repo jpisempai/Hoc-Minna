@@ -59,10 +59,172 @@ export interface NotebookStats {
   errorResolved: number;
 }
 
+export interface DailyMissionStats {
+  dateKey: string;
+  reviewedToday: number;
+  srsReviewedToday: number;
+  dailyGoal: number;
+  streakDays: number;
+  todayCompleted: boolean;
+  dueNow: number;
+  totalSrs: number;
+  errorActive: number;
+  srsTargetTotal: number;
+  status: 'due' | 'done' | 'empty' | 'practice';
+}
+
+interface DailyMissionRaw {
+  dateKey: string;
+  reviewedToday: number;
+  srsReviewedToday: number;
+  dailyGoal: number;
+  streakDays: number;
+  lastCompletedDate: string;
+  todayCompleted: boolean;
+}
+
 export const ERROR_GRADUATION_STREAK = 3;
+export const DEFAULT_DAILY_GOAL = 10;
 const STORAGE_KEY = 'minna_v10_srs_notebook';
+const DAILY_KEY = 'minna_v11_daily_mission';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TEN_MIN_MS = 10 * 60 * 1000;
+
+function toLocalDateKey(ts = Date.now()): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getYesterdayDateKey(ts = Date.now()): string {
+  const d = new Date(ts);
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() - 1);
+  return toLocalDateKey(d.getTime());
+}
+
+function loadDailyRaw(now = Date.now()): DailyMissionRaw {
+  const todayKey = toLocalDateKey(now);
+  const yesterdayKey = getYesterdayDateKey(now);
+  const fallback: DailyMissionRaw = {
+    dateKey: todayKey,
+    reviewedToday: 0,
+    srsReviewedToday: 0,
+    dailyGoal: DEFAULT_DAILY_GOAL,
+    streakDays: 0,
+    lastCompletedDate: '',
+    todayCompleted: false,
+  };
+  try {
+    const raw = localStorage.getItem(DAILY_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<DailyMissionRaw>;
+    const lastCompleted = typeof parsed?.lastCompletedDate === 'string' ? parsed.lastCompletedDate : '';
+    const goal =
+      typeof parsed?.dailyGoal === 'number' && parsed.dailyGoal >= 5 && parsed.dailyGoal <= 100
+        ? Math.round(parsed.dailyGoal)
+        : DEFAULT_DAILY_GOAL;
+    const prevStreak = Math.max(0, Number(parsed?.streakDays) || 0);
+    const activeStreak =
+      lastCompleted === todayKey || lastCompleted === yesterdayKey ? prevStreak : 0;
+
+    if (parsed?.dateKey === todayKey) {
+      return {
+        dateKey: todayKey,
+        reviewedToday: Math.max(0, Number(parsed.reviewedToday) || 0),
+        srsReviewedToday: Math.max(0, Number(parsed.srsReviewedToday) || 0),
+        dailyGoal: goal,
+        streakDays: activeStreak,
+        lastCompletedDate: lastCompleted,
+        todayCompleted: Boolean(parsed.todayCompleted),
+      };
+    }
+
+    return {
+      dateKey: todayKey,
+      reviewedToday: 0,
+      srsReviewedToday: 0,
+      dailyGoal: goal,
+      streakDays: activeStreak,
+      lastCompletedDate: lastCompleted,
+      todayCompleted: false,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveDailyRaw(state: DailyMissionRaw): void {
+  try {
+    localStorage.setItem(DAILY_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function recordDailyActivityInternal(
+  map: Record<string, NotebookEntry>,
+  isSrsReview: boolean,
+  now = Date.now()
+): void {
+  const daily = loadDailyRaw(now);
+  const todayKey = toLocalDateKey(now);
+  const yesterdayKey = getYesterdayDateKey(now);
+
+  daily.reviewedToday += 1;
+  if (isSrsReview) daily.srsReviewedToday += 1;
+
+  let dueAfter = 0;
+  for (const e of Object.values(map)) {
+    if (e.dueAt <= now) dueAfter++;
+  }
+
+  const clearedAllDueSrs = isSrsReview && daily.srsReviewedToday > 0 && dueAfter === 0;
+  const reachedPracticeGoal = daily.reviewedToday >= daily.dailyGoal;
+
+  if (!daily.todayCompleted && (clearedAllDueSrs || reachedPracticeGoal)) {
+    daily.todayCompleted = true;
+    if (daily.lastCompletedDate === yesterdayKey) {
+      daily.streakDays = Math.max(1, daily.streakDays + 1);
+    } else if (daily.lastCompletedDate !== todayKey) {
+      daily.streakDays = 1;
+    }
+    daily.lastCompletedDate = todayKey;
+  }
+
+  saveDailyRaw(daily);
+}
+
+export function getDailyMissionStats(now = Date.now()): DailyMissionStats {
+  const daily = loadDailyRaw(now);
+  const nb = getNotebookStats(now);
+  const srsTargetTotal = daily.srsReviewedToday + nb.dueNow;
+
+  let status: DailyMissionStats['status'] = 'practice';
+  if (nb.dueNow > 0) {
+    status = 'due';
+  } else if (daily.todayCompleted) {
+    status = 'done';
+  } else if (nb.totalSrs === 0) {
+    status = 'empty';
+  }
+
+  return {
+    dateKey: daily.dateKey,
+    reviewedToday: daily.reviewedToday,
+    srsReviewedToday: daily.srsReviewedToday,
+    dailyGoal: daily.dailyGoal,
+    streakDays: daily.streakDays,
+    todayCompleted: daily.todayCompleted,
+    dueNow: nb.dueNow,
+    totalSrs: nb.totalSrs,
+    errorActive: nb.errorActive,
+    srsTargetTotal,
+    status,
+  };
+}
 
 export function makeSessionId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -178,6 +340,7 @@ export function recordAttemptResult(
   const existing = map[payload.key];
 
   if (!existing && isCorrect) {
+    recordDailyActivityInternal(map, false, now);
     return null;
   }
 
@@ -255,6 +418,7 @@ export function recordAttemptResult(
 
   map[base.key] = base;
   saveNotebook(map);
+  recordDailyActivityInternal(map, false, now);
   return base;
 }
 
@@ -310,6 +474,7 @@ export function rateSrsEntry(
 
   map[key] = entry;
   saveNotebook(map);
+  recordDailyActivityInternal(map, true, now);
   return entry;
 }
 

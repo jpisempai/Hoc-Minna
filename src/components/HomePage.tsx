@@ -4,6 +4,8 @@ import {
   ArrowUpRight,
   BookOpen,
   Brain,
+  CheckCircle2,
+  Flame,
   Grid2x2,
   Headphones,
   Layers,
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react';
 import { DATA } from '../data/minnaData';
 import type { ListeningType, StudyMode } from '../types';
+import type { DailyMissionStats } from '../utils/srs';
 
 const HERO_IMAGE_PATH = '/src/assets/images/kaze_academy_hero_1798600603791.jpg';
 
@@ -26,6 +29,7 @@ interface HomePageProps {
   starredCount: number;
   srsDueCount: number;
   srsTotalCount: number;
+  dailyMission: DailyMissionStats;
   onStartMode: (mode: StudyMode, listeningType?: ListeningType) => void;
   onOpenStarred: () => void;
   onOpenSearch: () => void;
@@ -50,6 +54,7 @@ export function HomePage({
   starredCount,
   srsDueCount,
   srsTotalCount,
+  dailyMission,
   onStartMode,
   onOpenStarred,
   onOpenSearch,
@@ -58,6 +63,18 @@ export function HomePage({
   const lessonInfo = DATA[currentLessonId];
   const progressPct =
     totalVocabCount > 0 ? Math.min(100, Math.round((knownCount / totalVocabCount) * 100)) : 0;
+
+  const isDueMission = dailyMission.status === 'due';
+  const missionCurrent = isDueMission
+    ? dailyMission.srsReviewedToday
+    : dailyMission.status === 'done'
+      ? Math.max(dailyMission.dailyGoal, dailyMission.reviewedToday)
+      : dailyMission.reviewedToday;
+  const missionTotal = isDueMission
+    ? Math.max(1, dailyMission.srsTargetTotal)
+    : Math.max(1, dailyMission.dailyGoal);
+  const missionPct = Math.min(100, Math.round((missionCurrent / missionTotal) * 100));
+  const remainingPractice = Math.max(1, dailyMission.dailyGoal - dailyMission.reviewedToday);
 
   const standoutLaunchers: LauncherItem[] = [
     {
@@ -92,10 +109,12 @@ export function HomePage({
       hook: 'Tự lưu câu sai, đúng 3 phiên mới gỡ',
       stat:
         srsDueCount > 0
-          ? `${srsDueCount} cần ôn`
-          : srsTotalCount > 0
-            ? `${srsTotalCount} đang lưu`
-            : 'Tự động',
+          ? `${srsDueCount} cần ôn hôm nay`
+          : dailyMission.todayCompleted && srsTotalCount > 0
+            ? 'Đã xong hôm nay'
+            : srsTotalCount > 0
+              ? `${srsTotalCount} đang lưu`
+              : 'Chưa có thẻ',
       icon: Brain,
       iconBoxClass:
         'bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-[0_6px_16px_-4px_rgba(16,185,129,0.42)]',
@@ -285,6 +304,127 @@ export function HomePage({
               </>
             )}
           </div>
+        </div>
+      </section>
+
+      {/* Compact Today's Mission Strip (directly ties SRS due queue + daily streak) */}
+      <section
+        aria-label="Nhiệm vụ hôm nay"
+        className={`rounded-2xl border px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shadow-sm ${
+          dailyMission.status === 'due'
+            ? 'bg-gradient-to-r from-amber-50/90 via-white to-rose-50/60 border-amber-200/90'
+            : dailyMission.status === 'done'
+              ? 'bg-gradient-to-r from-emerald-50/90 via-white to-teal-50/60 border-emerald-200/90'
+              : 'bg-white border-slate-200/90'
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+          <div
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-bold tabular-nums shrink-0 ${
+              dailyMission.streakDays > 0
+                ? 'bg-amber-100 text-amber-800'
+                : 'bg-slate-100 text-slate-500'
+            }`}
+            title="Số ngày liên tiếp bạn hoàn thành nhiệm vụ học"
+          >
+            <Flame
+              className={`w-3.5 h-3.5 ${
+                dailyMission.streakDays > 0 ? 'text-orange-500 fill-orange-400' : 'text-slate-400'
+              }`}
+            />
+            <span>{dailyMission.streakDays} ngày</span>
+          </div>
+
+          <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm">
+            {dailyMission.status === 'done' ? (
+              <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Hoàn thành nhiệm vụ hôm nay!</span>
+              </span>
+            ) : dailyMission.status === 'due' ? (
+              <span className="font-bold text-slate-900">
+                Nhiệm vụ hôm nay:{' '}
+                <span className="text-[#D9534F] tabular-nums">
+                  {dailyMission.dueNow} thẻ SRS đến hạn
+                </span>
+              </span>
+            ) : dailyMission.status === 'empty' ? (
+              <span className="font-bold text-slate-800">
+                Nhiệm vụ hôm nay: làm{' '}
+                <span className="text-[#1E3A5F] tabular-nums">{dailyMission.dailyGoal} câu</span>{' '}
+                hoặc nạp từ vào SRS
+              </span>
+            ) : (
+              <span className="font-bold text-slate-800">
+                Hôm nay hết thẻ SRS · luyện thêm{' '}
+                <span className="text-[#1E3A5F] tabular-nums">{remainingPractice} lượt</span>
+              </span>
+            )}
+          </div>
+
+          <div className="inline-flex items-center gap-2 shrink-0">
+            <div className="w-20 sm:w-24 h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  dailyMission.status === 'done'
+                    ? 'bg-emerald-500'
+                    : dailyMission.status === 'due'
+                      ? 'bg-gradient-to-r from-amber-500 to-rose-500'
+                      : 'bg-gradient-to-r from-[#1E3A5F] to-blue-500'
+                }`}
+                style={{ width: `${dailyMission.status === 'done' ? 100 : missionPct}%` }}
+              />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+              {dailyMission.status === 'due'
+                ? `${dailyMission.srsReviewedToday}/${dailyMission.srsTargetTotal}`
+                : dailyMission.status === 'done'
+                  ? `${dailyMission.reviewedToday} lượt`
+                  : `${dailyMission.reviewedToday}/${dailyMission.dailyGoal}`}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {dailyMission.status === 'due' ? (
+            <button
+              type="button"
+              onClick={() => onStartMode('srs')}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#D9534F] hover:bg-red-600 text-white text-xs font-bold shadow-sm transition active:scale-[0.98] whitespace-nowrap cursor-pointer"
+            >
+              <span>Ôn SRS ngay ({dailyMission.dueNow})</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          ) : dailyMission.status === 'done' ? (
+            <button
+              type="button"
+              onClick={() => onStartMode('srs')}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1 px-3.5 py-1.5 rounded-xl border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-700 text-xs font-bold transition active:scale-[0.98] whitespace-nowrap cursor-pointer"
+            >
+              <span>Xem Sổ SRS</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => onStartMode('quiz')}
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#1E3A5F] hover:bg-[#162C49] text-white text-xs font-bold transition active:scale-[0.98] whitespace-nowrap cursor-pointer"
+              >
+                <span>Luyện {remainingPractice} câu</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              {dailyMission.status === 'empty' && (
+                <button
+                  type="button"
+                  onClick={() => onStartMode('srs')}
+                  className="inline-flex items-center justify-center px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#1E3A5F] text-xs font-bold transition whitespace-nowrap cursor-pointer"
+                >
+                  Nạp SRS
+                </button>
+              )}
+            </>
+          )}
         </div>
       </section>
 

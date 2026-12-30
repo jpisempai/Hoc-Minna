@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Flame } from 'lucide-react';
 import { DATA } from '../data/minnaData';
 import type { ActiveVocabItem } from '../types';
 import { speak } from '../utils/audio';
@@ -8,6 +9,7 @@ import {
   ERROR_GRADUATION_STREAK,
   formatDueLabel,
   getActiveErrorEntries,
+  getDailyMissionStats,
   getDueQueue,
   getNotebookStats,
   getResolvedErrorEntries,
@@ -127,6 +129,7 @@ export function SrsNotebookMode({
   }, [showFurigana]);
 
   const stats = useMemo(() => getNotebookStats(), [notebookTick]);
+  const dailyMission = useMemo(() => getDailyMissionStats(), [notebookTick]);
   const activeErrors = useMemo(() => getActiveErrorEntries(), [notebookTick]);
   const resolvedErrors = useMemo(() => getResolvedErrorEntries(), [notebookTick]);
 
@@ -265,9 +268,89 @@ export function SrsNotebookMode({
   }, [tab, currentCard, revealed, handleRate]);
 
   const remainingCount = Math.max(0, reviewQueue.length - reviewIdx);
+  const isMissionDue = dailyMission.status === 'due';
+  const missionDoneCount = isMissionDue
+    ? dailyMission.srsReviewedToday
+    : dailyMission.status === 'done'
+      ? Math.max(dailyMission.dailyGoal, dailyMission.reviewedToday)
+      : dailyMission.reviewedToday;
+  const missionTargetCount = isMissionDue
+    ? Math.max(1, dailyMission.srsTargetTotal)
+    : Math.max(1, dailyMission.dailyGoal);
+  const missionPct =
+    dailyMission.status === 'done'
+      ? 100
+      : Math.min(100, Math.round((missionDoneCount / missionTargetCount) * 100));
 
   return (
     <div className="max-w-3xl mx-auto space-y-3 sm:space-y-4">
+      {/* Slim Daily Mission & Streak Bar */}
+      <div
+        className={`rounded-xl border px-3 py-2 sm:px-4 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm ${
+          dailyMission.status === 'done'
+            ? 'bg-emerald-50/90 border-emerald-200 text-emerald-800'
+            : dailyMission.status === 'due'
+              ? 'bg-amber-50/80 border-amber-200 text-slate-800'
+              : 'bg-white border-[#E7E2DA] text-slate-700'
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-bold tabular-nums ${
+              dailyMission.streakDays > 0
+                ? 'bg-amber-100 text-amber-800'
+                : 'bg-slate-100 text-slate-500'
+            }`}
+          >
+            <Flame
+              className={`w-3.5 h-3.5 ${
+                dailyMission.streakDays > 0 ? 'text-orange-500 fill-orange-400' : 'text-slate-400'
+              }`}
+            />
+            {dailyMission.streakDays} ngày
+          </span>
+          {dailyMission.status === 'done' ? (
+            <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
+              <CheckCircle2 className="w-4 h-4" />
+              Hoàn thành nhiệm vụ hôm nay! ({dailyMission.reviewedToday} lượt)
+            </span>
+          ) : dailyMission.status === 'due' ? (
+            <span className="font-bold">
+              Nhiệm vụ hôm nay: còn{' '}
+              <span className="text-[#D9534F] tabular-nums">{dailyMission.dueNow} thẻ</span> đến hạn
+            </span>
+          ) : (
+            <span className="font-bold">
+              Mục tiêu hôm nay:{' '}
+              <span className="text-[#1E3A5F] tabular-nums">
+                {dailyMission.reviewedToday}/{dailyMission.dailyGoal}
+              </span>{' '}
+              lượt
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-24 sm:w-28 h-1.5 rounded-full bg-black/10 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                dailyMission.status === 'done'
+                  ? 'bg-emerald-500'
+                  : dailyMission.status === 'due'
+                    ? 'bg-gradient-to-r from-amber-500 to-rose-500'
+                    : 'bg-[#1E3A5F]'
+              }`}
+              style={{ width: `${missionPct}%` }}
+            />
+          </div>
+          <span className="font-bold tabular-nums text-[11px] opacity-80">
+            {dailyMission.status === 'due'
+              ? `${dailyMission.srsReviewedToday}/${dailyMission.srsTargetTotal}`
+              : `${missionPct}%`}
+          </span>
+        </div>
+      </div>
+
       {/* Compact KPI summary */}
       <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5">
         <div className="bg-white rounded-xl border border-[#E7E2DA] p-2 sm:p-3 text-center shadow-sm">
@@ -627,12 +710,16 @@ export function SrsNotebookMode({
                 <h3 className="text-lg font-black text-[#1E3A5F]">
                   {stats.totalSrs === 0
                     ? 'Hàng đợi SRS đang trống'
-                    : 'Bạn đã ôn xong toàn bộ thẻ đến hạn!'}
+                    : dailyMission.todayCompleted
+                      ? 'Hoàn thành nhiệm vụ hôm nay!'
+                      : 'Bạn đã ôn xong toàn bộ thẻ đến hạn!'}
                 </h3>
                 <p className="text-xs sm:text-sm text-gray-500 max-w-md mx-auto">
                   {stats.totalSrs === 0
                     ? 'Hãy làm Quiz / Nghe / Ghép câu — mọi câu sai sẽ tự động ghi vào Sổ lỗi sai. Hoặc nạp từ vựng để ôn SRS ngay!'
-                    : 'Các thẻ đã chấm sẽ tự động xuất hiện lại đúng ngày hẹn. Bạn cũng có thể nạp thêm từ mới hoặc ôn trước các mục trong Sổ lỗi sai.'}
+                    : dailyMission.streakDays > 0
+                      ? `Hôm nay bạn đã ôn ${dailyMission.reviewedToday} lượt và duy trì chuỗi ${dailyMission.streakDays} ngày liên tiếp. Các thẻ sẽ tự quay lại đúng ngày hẹn.`
+                      : 'Các thẻ đã chấm sẽ tự động xuất hiện lại đúng ngày hẹn. Bạn cũng có thể nạp thêm từ mới hoặc ôn trước các mục trong Sổ lỗi sai.'}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
