@@ -272,6 +272,7 @@ export function QuizMode({
 
   const contextCounts = getContextFormCountsForLessons(lessonIds);
   const showConjugationControls = quizDir === 'conjugation' || quizDir === 'mixed';
+  const showMeaningToggle = showConjugationControls || quizDir === 'kanji-hira';
   const showTypingControls =
     quizDir === 'kanji-hira' ||
     quizDir === 'particle' ||
@@ -656,36 +657,37 @@ export function QuizMode({
             </button>
           )}
           {showConjugationControls && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowBaseHint((v) => !v);
-                  scrollQuizTopMobile();
-                }}
-                className={`px-2.5 py-1 rounded-lg border transition cursor-pointer ${
-                  showBaseHint
-                    ? 'bg-[#1E3A5F]/10 border-[#1E3A5F]/30 text-[#1E3A5F]'
-                    : 'bg-white border-[#E7E2DA] text-gray-500 hover:border-gray-400'
-                }`}
-              >
-                {showBaseHint ? '👁' : '🙈'} Từ gốc
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowViMeaning((v) => !v);
-                  scrollQuizTopMobile();
-                }}
-                className={`px-2.5 py-1 rounded-lg border transition cursor-pointer ${
-                  showViMeaning
-                    ? 'bg-[#1E3A5F]/10 border-[#1E3A5F]/30 text-[#1E3A5F]'
-                    : 'bg-white border-[#E7E2DA] text-gray-500 hover:border-gray-400'
-                }`}
-              >
-                {showViMeaning ? '👁' : '🙈'} Nghĩa
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => {
+                setShowBaseHint((v) => !v);
+                scrollQuizTopMobile();
+              }}
+              className={`px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+                showBaseHint
+                  ? 'bg-[#1E3A5F]/10 border-[#1E3A5F]/30 text-[#1E3A5F]'
+                  : 'bg-white border-[#E7E2DA] text-gray-500 hover:border-gray-400'
+              }`}
+            >
+              {showBaseHint ? '👁' : '🙈'} Từ gốc
+            </button>
+          )}
+          {showMeaningToggle && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowViMeaning((v) => !v);
+                scrollQuizTopMobile();
+              }}
+              className={`px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+                showViMeaning
+                  ? 'bg-[#1E3A5F]/10 border-[#1E3A5F]/30 text-[#1E3A5F]'
+                  : 'bg-white border-[#E7E2DA] text-gray-500 hover:border-gray-400'
+              }`}
+              title="Bật/tắt nghĩa tiếng Việt"
+            >
+              {showViMeaning ? '👁' : '🙈'} Nghĩa
+            </button>
           )}
 
           {showTypingControls && (
@@ -1067,13 +1069,13 @@ export function QuizMode({
                     current.prompt
                   )}
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {current.sub && (
+                <div className="flex flex-wrap items-center justify-center gap-2 min-h-[24px]">
+                  {current.sub && (currentDir !== 'kanji-hira' || shouldShowViMeaning) && (
                     <span className="jp-font text-xs sm:text-sm font-medium text-[#D9534F]">
                       {current.sub}
                     </span>
                   )}
-                  {current.speakText && (
+                  {current.speakText && (currentDir !== 'kanji-hira' || answered) && (
                     <button
                       type="button"
                       onClick={() => speak(current.speakText || '')}
